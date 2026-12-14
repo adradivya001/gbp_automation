@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { generateNicheTrendsForMonth } from '@/lib/gemini';
+import { validateCronSecret } from '@/lib/routeSecurity';
 import { google } from 'googleapis';
 import path from 'path';
 import fs from 'fs';
@@ -10,8 +11,12 @@ const KEY_FILE_PATH = path.join(process.cwd(), '.service-account-key.json');
 const FOCUS_NICHES = [
   { categoryType: 'Healthcare', niche: 'Gynecologist & Maternity Clinic' },
   { categoryType: 'Healthcare', niche: 'IVF & Fertility Center' },
+  { categoryType: 'Healthcare', niche: 'Diagnostic & Fetal Medicine Centre' },
   { categoryType: 'Healthcare', niche: 'Dermatologist & Skin Clinic' },
   { categoryType: 'Healthcare', niche: 'Dental Clinic' },
+  { categoryType: 'Healthcare', niche: 'Physiotherapy Clinic' },
+  { categoryType: 'Healthcare', niche: 'Hospital' },
+  { categoryType: 'Healthcare', niche: 'Multi-Specialty Hospital' },
   { categoryType: 'Education', niche: 'School' },
   { categoryType: 'Education', niche: 'Junior College' },
   { categoryType: 'Education', niche: 'Degree College' },
@@ -19,7 +24,13 @@ const FOCUS_NICHES = [
 ];
 
 export async function GET(request: NextRequest) {
-  console.log('Starting Monthly AI Niche Trends Research for 8 Focus Threads...');
+  // STRICT CRON AUTHENTICATION: Fails closed if CRON_SECRET is missing or invalid
+  const cronCheck = validateCronSecret(request);
+  if (!cronCheck.authorized) {
+    return cronCheck.response!;
+  }
+
+  console.log('Starting Monthly AI Niche Trends Research for Focus Threads...');
 
   if (!fs.existsSync(KEY_FILE_PATH)) {
     return NextResponse.json({

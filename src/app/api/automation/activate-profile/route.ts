@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 
 export async function POST(request: NextRequest) {
   try {
@@ -7,6 +8,10 @@ export async function POST(request: NextRequest) {
 
     if (!client_id) {
       return NextResponse.json({ error: 'Missing client_id' }, { status: 400 });
+    }
+
+    if (!isClinicAutomationEnabled(client_id)) {
+      return NextResponse.json({ error: 'Automation is switched OFF for this clinic.', skipped: true }, { status: 403 });
     }
 
     if (!location_id) {

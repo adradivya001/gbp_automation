@@ -2,16 +2,36 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { refreshGoogleAccessToken, publishPostToGMB, publishMediaToGMB } from '@/lib/gmbService';
 import { generatePostCopy } from '@/lib/gemini';
+import { validateAppOrCronAccess } from '@/lib/routeSecurity';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 
 // Trigger endpoint to publish standard post updates or media photo uploads
 // Query params: client_id, post_id (optional)
 export async function GET(request: NextRequest) {
+  // Authentication check: Enforce valid secret or same-origin browser request
+  const authCheck = validateAppOrCronAccess(request);
+  if (!authCheck.authorized) {
+    return authCheck.response!;
+  }
+
   const { searchParams } = new URL(request.url);
   const clientId = searchParams.get('client_id');
   const postId = searchParams.get('post_id');
 
   if (!clientId) {
     return NextResponse.json({ error: 'Missing client_id parameter' }, { status: 400 });
+  }
+
+  // Validate UUID formats
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidRegex.test(clientId)) {
+    return NextResponse.json({ error: 'Invalid client_id format' }, { status: 400 });
+  }
+  if (!isClinicAutomationEnabled(clientId)) {
+    return NextResponse.json({ error: 'Automation is switched OFF for this clinic.', skipped: true }, { status: 403 });
+  }
+  if (postId && !uuidRegex.test(postId)) {
+    return NextResponse.json({ error: 'Invalid post_id format' }, { status: 400 });
   }
 
   try {

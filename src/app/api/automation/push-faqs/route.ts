@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { refreshGoogleAccessToken, pushFAQToGMB } from '@/lib/gmbService';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 
 // Trigger endpoint to push AI FAQs to GMB Questions & Answers
 // Query param: client_id
@@ -10,6 +11,10 @@ export async function GET(request: NextRequest) {
 
   if (!clientId) {
     return NextResponse.json({ error: 'Missing client_id parameter' }, { status: 400 });
+  }
+
+  if (!isClinicAutomationEnabled(clientId)) {
+    return NextResponse.json({ error: 'Automation is switched OFF for this clinic.', skipped: true }, { status: 403 });
   }
 
   try {

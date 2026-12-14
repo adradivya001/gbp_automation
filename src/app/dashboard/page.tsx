@@ -1,3 +1,4 @@
+
 'use client';
 
 import React, { useEffect, useState, Suspense } from 'react';
@@ -30,6 +31,26 @@ import {
   Plus,
   X
 } from 'lucide-react';
+
+async function safelyParseResponse(response: Response, defaultError: string) {
+  let result: any = null;
+  const contentType = response.headers.get('content-type') || '';
+  if (contentType.includes('application/json')) {
+    result = await response.json();
+  } else {
+    const text = await response.text();
+    const noScripts = text.replace(/<(style|script)[^>]*>[\s\S]*?<\/\1>/gi, '');
+    const cleanText = noScripts.replace(/<[^>]*>?/gm, ' ').replace(/\s+/g, ' ').trim();
+    if (response.status === 404) {
+      throw new Error(`API route not found (HTTP 404). Please ensure the Next.js server has compiled the route.`);
+    }
+    throw new Error(cleanText ? cleanText.substring(0, 150) : `Server returned HTTP ${response.status}`);
+  }
+  if (!response.ok) {
+    throw new Error(result?.details || result?.error || defaultError);
+  }
+  return result;
+}
 
 function DashboardContent() {
   const searchParams = useSearchParams();
@@ -75,16 +96,17 @@ function DashboardContent() {
     setError('');
     try {
       const res = await fetch(`/api/automation/get-locations?client_id=${clientId}`);
-      const data = await res.json();
-      if (res.ok) {
-        setGoogleLocations(data.locations || []);
-        if (data.locations && data.locations.length > 0) {
-          setSelectedGoogleLocationId(data.locations[0].name);
-        }
-        setShowLocationModal(true);
-      } else {
-        setError('Failed to fetch locations: ' + (data.error || 'Unknown error'));
+      const data = await safelyParseResponse(res, 'Failed to fetch Google locations.');
+      setGoogleLocations(data.locations || []);
+      if (data.locations && data.locations.length > 0) {
+        const clientNameNorm = (selectedClient?.company_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const matched = data.locations.find((l: any) => {
+          const titleNorm = (l.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          return clientNameNorm && (titleNorm.includes(clientNameNorm) || clientNameNorm.includes(titleNorm));
+        }) || data.locations[0];
+        setSelectedGoogleLocationId(matched.name);
       }
+      setShowLocationModal(true);
     } catch (err: any) {
       setError(err.message);
     } finally {
@@ -104,6 +126,52 @@ function DashboardContent() {
   const [dashDocSpecialty, setDashDocSpecialty] = useState('');
   const [dashDocBio, setDashDocBio] = useState('');
 
+  // Keyword Manager states
+  const [showKeywordManager, setShowKeywordManager] = useState(false);
+  const [newKeywordInput, setNewKeywordInput] = useState('');
+  const [keywordList, setKeywordList] = useState<string[]>([]);
+  const [savingKeywords, setSavingKeywords] = useState(false);
+
+  // Per-clinic automation ON/OFF state (non-DB)
+  const [automationStatuses, setAutomationStatuses] = useState<Record<string, boolean>>({});
+  const [togglingAutomationId, setTogglingAutomationId] = useState<string | null>(null);
+
+  const fetchAutomationStatuses = async () => {
+    try {
+      const res = await fetch('/api/automation/toggle-status');
+      if (res.ok) {
+        const data = await res.json();
+        setAutomationStatuses(data.statuses || {});
+      }
+    } catch (err) {
+      console.error('Failed to fetch automation statuses:', err);
+    }
+  };
+
+  const handleToggleAutomation = async (
+    clientId: string,
+    currentEnabled: boolean,
+    e?: React.MouseEvent
+  ) => {
+    e?.stopPropagation();
+    if (togglingAutomationId === clientId) return;
+    setTogglingAutomationId(clientId);
+    setError('');
+    try {
+      const res = await fetch('/api/automation/toggle-status', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId, enabled: !currentEnabled }),
+      });
+      const data = await safelyParseResponse(res, 'Failed to toggle clinic automation.');
+      setAutomationStatuses(data.statuses || {});
+    } catch (err: any) {
+      setError(err.message);
+    } finally {
+      setTogglingAutomationId(null);
+    }
+  };
+
   // Fetch all clients list for the sidebar
   const fetchClientsList = async () => {
     try {
@@ -115,6 +183,7 @@ function DashboardContent() {
       if (err) throw err;
       const allClients = data || [];
       setClients(allClients);
+      fetchAutomationStatuses();
       
       // Determine initial selection based on brandFilter if no client selected yet
       if (!selectedClientId && allClients.length > 0) {
@@ -149,6 +218,12 @@ function DashboardContent() {
 
       if (clientErr) throw clientErr;
       setSelectedClient(clientData);
+      const dbKeywords = clientData?.target_keywords || [];
+      const historyKeywords = clientData?.onboarding_details?.rank_history?.length
+        ? Object.keys(clientData.onboarding_details.rank_history[clientData.onboarding_details.rank_history.length - 1].rankings || {})
+        : [];
+      const merged = Array.from(new Set([...dbKeywords, ...historyKeywords])).filter(Boolean);
+      setKeywordList(merged);
 
       // 2. GBP Account connection tokens
       const { data: gbpData, error: gbpErr } = await supabase
@@ -218,11 +293,7 @@ function DashboardContent() {
 
     try {
       const response = await fetch(`/api/automation/scrape-competitors?client_id=${selectedClientId}${force ? '&force_refresh=true' : ''}`);
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || result.details || 'Failed to complete scraper execution.');
-      }
+      const result = await safelyParseResponse(response, 'Failed to complete scraper execution.');
 
       // Reload client details to display the fresh recommendation data
       await fetchClientDetails(selectedClientId);
@@ -253,10 +324,7 @@ function DashboardContent() {
         })
       });
       
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || result.details || 'Failed to approve SEO plan.');
-      }
+      const result = await safelyParseResponse(response, 'Failed to approve SEO plan.');
       
       alert('SEO Keywords Approved! The system is now automatically pushing these changes to Google.');
       await fetchClientDetails(selectedClientId);
@@ -273,10 +341,7 @@ function DashboardContent() {
     setError('');
     try {
       const response = await fetch(`/api/automation/push-metadata?client_id=${selectedClientId}`);
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || result.details || 'Failed to push optimizations.');
-      }
+      const result = await safelyParseResponse(response, 'Failed to push optimizations.');
       alert('Successfully pushed AI-optimized description and categories to Google Business Profile!');
       await fetchClientDetails(selectedClientId);
     } catch (err: any) {
@@ -306,16 +371,50 @@ function DashboardContent() {
     }
   };
 
+  const handleAddKeyword = () => {
+    const trimmed = newKeywordInput.trim();
+    if (!trimmed) return;
+    if (!keywordList.includes(trimmed)) {
+      setKeywordList(prev => [...prev, trimmed]);
+    }
+    setNewKeywordInput('');
+  };
+
+  const handleRemoveKeyword = (kw: string) => {
+    setKeywordList(prev => prev.filter(k => k !== kw));
+  };
+
+  const handleSaveKeywords = async (checkRanks = false) => {
+    if (!selectedClientId) return;
+    setSavingKeywords(true);
+    setError('');
+    try {
+      const res = await fetch('/api/automation/update-keywords', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          client_id: selectedClientId,
+          target_keywords: keywordList,
+          check_ranks: checkRanks
+        })
+      });
+      await safelyParseResponse(res, 'Failed to update keywords.');
+      alert(checkRanks ? 'Keywords saved and rankings refreshed!' : 'Keywords updated successfully!');
+      await fetchClientDetails(selectedClientId);
+    } catch (err: any) {
+      setError(`Keyword Update Error: ${err.message}`);
+    } finally {
+      setSavingKeywords(false);
+    }
+  };
+
   const handlePublishPost = async () => {
     if (!selectedClientId) return;
     setPublishingPost(true);
     setError('');
     try {
       const response = await fetch(`/api/automation/publish-post?client_id=${selectedClientId}`);
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || result.details || 'Failed to publish weekly post.');
-      }
+      const result = await safelyParseResponse(response, 'Failed to publish weekly post.');
       alert(`Successfully generated and published Week ${result.week_published} Google Business Update!`);
       await fetchClientDetails(selectedClientId);
     } catch (err: any) {
@@ -380,10 +479,7 @@ function DashboardContent() {
       if (isInstant && newPost) {
         console.log('Instant publish requested. Triggering publisher API...');
         const response = await fetch(`/api/automation/publish-post?client_id=${selectedClientId}&post_id=${newPost.id}`);
-        const result = await response.json();
-        if (!response.ok) {
-          throw new Error(result.error || result.details || 'Failed to publish photo media to Google Maps.');
-        }
+        const result = await safelyParseResponse(response, 'Failed to publish photo media to Google Maps.');
         alert('Photo successfully uploaded and published to your Google Business Profile media library!');
       } else {
         alert(`Photo successfully scheduled for publication on ${new Date(scheduledTime).toLocaleString()}!`);
@@ -406,10 +502,7 @@ function DashboardContent() {
     setError('');
     try {
       const response = await fetch(`/api/automation/publish-post?client_id=${selectedClientId}&post_id=${postId}`);
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || result.details || 'Failed to publish photo media to Google Maps.');
-      }
+      const result = await safelyParseResponse(response, 'Failed to publish photo media to Google Maps.');
       alert('Photo successfully published to your Google Business Profile media library!');
       await fetchClientDetails(selectedClientId);
     } catch (err: any) {
@@ -485,10 +578,7 @@ function DashboardContent() {
     setError('');
     try {
       const response = await fetch(`/api/automation/reply-reviews?client_id=${selectedClientId}`);
-      const result = await response.json();
-      if (!response.ok) {
-        throw new Error(result.error || result.details || 'Failed to sync reviews.');
-      }
+      const result = await safelyParseResponse(response, 'Failed to sync reviews.');
       alert(`Review response engine successfully completed! Synced ${result.reviews_fetched} reviews and drafted/published ${result.auto_replies_sent} AI replies.`);
       await fetchClientDetails(selectedClientId);
     } catch (err: any) {
@@ -646,11 +736,21 @@ function DashboardContent() {
             filteredClients.map((c) => {
               const isSelected = selectedClientId === c.id;
               const isHealthcare = (c.onboarding_details?.business_type || 'healthcare') === 'healthcare';
+              const isAutomationOn = automationStatuses[c.id] !== false;
+              const isToggling = togglingAutomationId === c.id;
               return (
-                <button
+                <div
                   key={c.id}
                   onClick={() => setSelectedClientId(c.id)}
-                  className={`w-full flex items-center gap-3 px-3.5 py-3 rounded-2xl transition-all text-left group cursor-pointer ${
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      setSelectedClientId(c.id);
+                    }
+                  }}
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl transition-all text-left group cursor-pointer ${
                     isSelected 
                       ? isHealthcare 
                         ? 'bg-emerald-700 border border-emerald-700 text-white shadow-md'
@@ -658,26 +758,45 @@ function DashboardContent() {
                       : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-transparent'
                   }`}
                 >
-                  {c.logo_url ? (
-                    <img 
-                      src={c.logo_url} 
-                      alt="" 
-                      className={`w-9 h-9 rounded-lg object-contain p-0.5 shrink-0 ${
-                        isSelected ? 'bg-white border border-transparent' : 'bg-white border border-slate-200 shadow-2xs'
-                      }`} 
-                    />
-                  ) : (
-                    <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                      isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 border border-slate-200 text-slate-500 group-hover:text-slate-900'
-                    }`}>
-                      <Building2 className="h-4.5 w-4.5" />
+                  <div className="flex items-center gap-3 min-w-0">
+                    {c.logo_url ? (
+                      <img 
+                        src={c.logo_url} 
+                        alt="" 
+                        className={`w-9 h-9 rounded-lg object-contain p-0.5 shrink-0 ${
+                          isSelected ? 'bg-white border border-transparent' : 'bg-white border border-slate-200 shadow-2xs'
+                        }`} 
+                      />
+                    ) : (
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
+                        isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 border border-slate-200 text-slate-500 group-hover:text-slate-900'
+                      }`}>
+                        <Building2 className="h-4.5 w-4.5" />
+                      </div>
+                    )}
+                    <div className="overflow-hidden">
+                      <p className="text-sm font-bold truncate">{c.company_name}</p>
+                      <p className={`text-[10px] truncate mt-0.5 font-medium ${isSelected ? 'text-slate-200' : 'text-slate-500'}`}>{c.primary_category}</p>
                     </div>
-                  )}
-                  <div className="overflow-hidden">
-                    <p className="text-sm font-bold truncate">{c.company_name}</p>
-                    <p className={`text-[10px] truncate mt-0.5 font-medium ${isSelected ? 'text-slate-200' : 'text-slate-500'}`}>{c.primary_category}</p>
                   </div>
-                </button>
+                  <button
+                    type="button"
+                    disabled={isToggling}
+                    onClick={(e) => handleToggleAutomation(c.id, isAutomationOn, e)}
+                    title={isAutomationOn ? 'Automation ON (click to pause)' : 'Automation OFF (click to resume)'}
+                    className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold tracking-wide transition-colors border ${
+                      isAutomationOn
+                        ? isSelected
+                          ? 'bg-emerald-500/30 border-emerald-300/60 text-white hover:bg-emerald-500/50'
+                          : 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                        : isSelected
+                          ? 'bg-slate-900/40 border-slate-300/40 text-slate-200 hover:bg-slate-900/60'
+                          : 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+                    } ${isToggling ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
+                  >
+                    {isToggling ? '...' : isAutomationOn ? 'ON' : 'OFF'}
+                  </button>
+                </div>
               );
             })
           ) : (
@@ -894,15 +1013,122 @@ function DashboardContent() {
 
               {/* 3. Daily Visibility Rank Tracker Panel */}
               <div className="bg-white border border-slate-200 p-6 sm:p-8 rounded-3xl shadow-md shadow-slate-200/50 space-y-5">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b border-slate-200 pb-4 gap-3">
                   <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
                     <TrendingUp className="h-5 w-5 text-indigo-600" />
                     Daily Local Pack Visibility Tracker
                   </h3>
-                  <span className="text-[10px] font-extrabold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full uppercase tracking-wider">
-                    Google Maps Ranks
-                  </span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setShowKeywordManager(prev => !prev)}
+                      className="text-xs font-bold px-3 py-1.5 rounded-xl border border-indigo-200 bg-indigo-50 text-indigo-700 hover:bg-indigo-100 flex items-center gap-1.5 transition-colors cursor-pointer"
+                    >
+                      <Tag className="h-3.5 w-3.5 text-indigo-600" />
+                      {showKeywordManager ? 'Close Keyword Editor' : 'Add / Manage Keywords'}
+                    </button>
+                    <span className="text-[10px] font-extrabold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full uppercase tracking-wider">
+                      Google Maps Ranks
+                    </span>
+                  </div>
                 </div>
+
+                {/* Interactive Keyword Editor */}
+                {showKeywordManager && (
+                  <div className="bg-slate-50 border border-slate-200 p-5 rounded-2xl space-y-4 animate-in fade-in duration-200">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-sm font-extrabold text-slate-900 flex items-center gap-2">
+                          <Tag className="h-4 w-4 text-indigo-600" />
+                          Manage Tracked Target Keywords
+                        </h4>
+                        <p className="text-xs text-slate-500 mt-0.5">
+                          Add, edit, or remove search phrases tracked for this clinic on Google Maps.
+                        </p>
+                      </div>
+                      <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-2.5 py-1 rounded-lg w-fit">
+                        {keywordList.length} Active Keywords
+                      </span>
+                    </div>
+
+                    {/* Add Input */}
+                    <div className="flex gap-2">
+                      <div className="relative flex-grow">
+                        <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                          <Search className="h-4 w-4" />
+                        </div>
+                        <input
+                          type="text"
+                          placeholder="e.g. Best Physician in Anantapur (Press Enter)"
+                          className="block w-full rounded-xl border border-slate-300 bg-white pl-10 pr-4 py-2.5 text-slate-900 placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 text-sm shadow-xs"
+                          value={newKeywordInput}
+                          onChange={e => setNewKeywordInput(e.target.value)}
+                          onKeyDown={e => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              handleAddKeyword();
+                            }
+                          }}
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleAddKeyword}
+                        className="px-4 py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1 shadow-sm cursor-pointer shrink-0"
+                      >
+                        <Plus className="h-4 w-4" /> Add Keyword
+                      </button>
+                    </div>
+
+                    {/* Keywords Tag Cloud */}
+                    {keywordList.length > 0 ? (
+                      <div className="flex flex-wrap gap-2 max-h-52 overflow-y-auto p-3.5 bg-white rounded-xl border border-slate-200">
+                        {keywordList.map(kw => (
+                          <span
+                            key={kw}
+                            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-bold bg-indigo-50 border border-indigo-200 text-indigo-900 shadow-2xs"
+                          >
+                            {kw}
+                            <button
+                              type="button"
+                              onClick={() => handleRemoveKeyword(kw)}
+                              className="text-indigo-400 hover:text-red-600 p-0.5 rounded-full transition-colors cursor-pointer"
+                              title="Remove keyword"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </span>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="p-4 bg-white rounded-xl border border-dashed border-slate-300 text-center text-xs text-slate-500 font-medium">
+                        No keywords yet. Type a keyword above and click Add.
+                      </div>
+                    )}
+
+                    {/* Save actions */}
+                    <div className="flex flex-wrap items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                      <button
+                        type="button"
+                        disabled={savingKeywords}
+                        onClick={() => handleSaveKeywords(false)}
+                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        {savingKeywords ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
+                        Save Keywords
+                      </button>
+                      <button
+                        type="button"
+                        disabled={savingKeywords}
+                        onClick={() => handleSaveKeywords(true)}
+                        className="px-4 py-2 bg-indigo-600 hover:bg-indigo-700 disabled:opacity-50 text-white rounded-xl text-xs font-bold transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
+                      >
+                        {savingKeywords ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <RefreshCw className="h-3.5 w-3.5" />}
+                        Save & Check Ranks Now
+                      </button>
+                    </div>
+                  </div>
+                )}
 
                 {selectedClient.onboarding_details?.rank_history && selectedClient.onboarding_details.rank_history.length > 0 ? (
                   <div className="overflow-x-auto">

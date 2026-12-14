@@ -118,10 +118,11 @@ export default function OttobonGbpWizard() {
     setter: React.Dispatch<React.SetStateAction<string[]>>, 
     clearInput: React.Dispatch<React.SetStateAction<string>>
   ) => {
-    // If mouse click or Enter key pressed
-    if (('key' in e ? e.key === 'Enter' : e.type === 'click') && value.trim()) {
+    // If mouse click, comma, or Enter key pressed
+    if (('key' in e ? (e.key === 'Enter' || e.key === ',') : e.type === 'click') && value.trim()) {
       e.preventDefault();
-      setter(prev => [...new Set([...prev, value.trim()])]);
+      const newItems = value.split(/[,;\n]+/).map(item => item.trim()).filter(Boolean);
+      setter(prev => [...new Set([...prev, ...newItems])]);
       clearInput('');
     }
   };
@@ -601,8 +602,11 @@ export default function OttobonGbpWizard() {
                       <>
                         <option>Gynecologist & Maternity Clinic</option>
                         <option>IVF & Fertility Center</option>
+                        <option>Diagnostic & Fetal Medicine Centre</option>
                         <option>Dermatologist & Skin Clinic</option>
                         <option>Dental Clinic</option>
+                        <option>Physiotherapy Clinic</option>
+                        <option>Hospital</option>
                         <option>Multi-Specialty Hospital</option>
                         <option>Pediatric Hospital</option>
                       </>

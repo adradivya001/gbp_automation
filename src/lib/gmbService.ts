@@ -125,6 +125,10 @@ function cleanGmbCategory(catName: string): string {
     'dental clinic': 'dental_clinic',
     'dermatologist': 'dermatologist',
     'skin care clinic': 'skin_care_clinic',
+    'hospital': 'hospital',
+    'general hospital': 'hospital',
+    'multi-specialty hospital': 'hospital',
+    'pediatric hospital': 'hospital',
   };
 
   const normalized = clean.trim().toLowerCase();
@@ -283,6 +287,23 @@ export async function pushMetadataToGMB(
       }
     }
 
+    // If the combined patch failed (often due to phone throttling or strict Google category rules),
+    // fallback to updating JUST profile.description so the business description is always applied!
+    try {
+      console.warn('Combined GMB metadata patch encountered an issue. Attempting dedicated profile.description patch...');
+      const descUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/locations/${rawLocId}?updateMask=profile.description`;
+      await axios.patch(descUrl, { profile: { description } }, {
+        headers: {
+          Authorization: `Bearer ${accessToken}`,
+          'Content-Type': 'application/json'
+        }
+      });
+      console.log('Successfully pushed profile.description in dedicated fallback mode!');
+      return true;
+    } catch (descErr: any) {
+      console.error('Dedicated description patch failed:', descErr.response?.data || descErr.message);
+    }
+
     console.error(`GMB full metadata patch failed:`, JSON.stringify(errorData || err.message, null, 2));
     throw new Error(`Google API rejected the update: ${errorData?.error?.message || err.message}. Please check if the categories are valid Google categories.`);
   }
@@ -357,12 +378,20 @@ export async function resolveGMBAccountId(locationId: string, accessToken: strin
     for (const acc of accounts) {
       const rawAccountId = acc.name.split('/')[1]; // e.g. "106801970455480716360"
       try {
-        const locationsUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?readMask=name`;
-        const locationsResponse = await axios.get(locationsUrl, {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-        const locations = locationsResponse.data.locations || [];
-        const hasLocation = locations.some((loc: any) => loc.name === `locations/${rawLocId}` || loc.name === locationId);
+        let pageToken = '';
+        let hasLocation = false;
+        do {
+          const locationsUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?readMask=name&pageSize=100${pageToken ? `&pageToken=${pageToken}` : ''}`;
+          const locationsResponse = await axios.get(locationsUrl, {
+            headers: { Authorization: `Bearer ${accessToken}` }
+          });
+          const locations = locationsResponse.data.locations || [];
+          if (locations.some((loc: any) => loc.name === `locations/${rawLocId}` || loc.name === locationId)) {
+            hasLocation = true;
+            break;
+          }
+          pageToken = locationsResponse.data.nextPageToken || '';
+        } while (pageToken);
         
         if (hasLocation) {
           console.log(`Successfully mapped location "${locationId}" to Google Account ID "${rawAccountId}".`);

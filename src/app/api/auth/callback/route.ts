@@ -120,49 +120,62 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    // --- NEW LOGIC: ATTEMPT TO AUTO-FETCH AND SET GOOGLE LOCATION ID ---
+    // Fetch client to determine brand for redirect and company name for auto-matching
+    const { data: clientData } = await supabaseAdmin
+      .from('gbp_clients')
+      .select('company_name, onboarding_details')
+      .eq('id', clientId)
+      .single();
+
+    // --- AUTO-FETCH AND SET GOOGLE LOCATION ID (WITH PAGINATION) ---
     try {
       console.log(`Auto-fetching locations for client ${clientId} after OAuth...`);
       const accountsRes = await fetch('https://mybusinessaccountmanagement.googleapis.com/v1/accounts', {
         headers: { Authorization: `Bearer ${tokens.access_token}` }
       });
       const accountsData = await accountsRes.json();
+      const accounts = accountsData.accounts || [];
       
-      if (accountsData.accounts && accountsData.accounts.length > 0) {
-        // Just grab the first account
-        const accountName = accountsData.accounts[0].name;
+      let allFoundLocations: { name: string; title?: string }[] = [];
+
+      for (const acc of accounts) {
+        let pageToken = '';
+        do {
+          const locRes = await fetch(
+            `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?readMask=name,title&pageSize=100${pageToken ? `&pageToken=${pageToken}` : ''}`,
+            { headers: { Authorization: `Bearer ${tokens.access_token}` } }
+          );
+          const locJson = await locRes.json();
+          const locs = locJson.locations || [];
+          allFoundLocations = allFoundLocations.concat(locs);
+          pageToken = locJson.nextPageToken || '';
+        } while (pageToken);
+      }
+      
+      if (allFoundLocations.length > 0) {
+        // Find best match by company name if possible
+        const clientNameNorm = (clientData?.company_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+        const matchedLoc = allFoundLocations.find(l => {
+          const titleNorm = (l.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          return clientNameNorm && (titleNorm.includes(clientNameNorm) || clientNameNorm.includes(titleNorm));
+        }) || allFoundLocations[0];
+
+        const locationIdToUse = matchedLoc.name;
         
-        const locationsRes = await fetch(`https://mybusinessbusinessinformation.googleapis.com/v1/${accountName}/locations?readMask=name`, {
-          headers: { Authorization: `Bearer ${tokens.access_token}` }
-        });
-        const locationsData = await locationsRes.json();
-        
-        if (locationsData.locations && locationsData.locations.length > 0) {
-          const firstLocationId = locationsData.locations[0].name;
+        await supabaseAdmin
+          .from('gbp_accounts')
+          .update({ 
+            google_location_id: locationIdToUse,
+            profile_optimized: true
+          })
+          .eq('client_id', clientId);
           
-          // Update the gbp_accounts row we just inserted/updated
-          await supabaseAdmin
-            .from('gbp_accounts')
-            .update({ 
-              google_location_id: firstLocationId,
-              profile_optimized: true // they now have an active location
-            })
-            .eq('client_id', clientId);
-            
-          console.log(`Successfully auto-mapped location ${firstLocationId} for client ${clientId}`);
-        }
+        console.log(`Successfully mapped location ${locationIdToUse} ("${matchedLoc.title || 'Unknown'}") for client ${clientId}`);
       }
     } catch (locErr: any) {
       console.warn(`Could not auto-fetch location for client ${clientId}. Will remain pending.`, locErr.message);
     }
     // -------------------------------------------------------------------
-
-    // Fetch client to determine brand for redirect
-    const { data: clientData } = await supabaseAdmin
-      .from('gbp_clients')
-      .select('onboarding_details')
-      .eq('id', clientId)
-      .single();
       
     let brandPath = 'medcy';
     if (

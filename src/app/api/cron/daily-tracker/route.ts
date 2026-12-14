@@ -3,6 +3,7 @@ import { supabaseAdmin } from '@/lib/supabase-admin';
 import axios from 'axios';
 import puppeteer from 'puppeteer';
 import fs from 'fs';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 
 const SERPAPI_KEY = process.env.SERPAPI_KEY;
 
@@ -114,6 +115,10 @@ export async function GET(request: NextRequest) {
     const results: any[] = [];
 
     for (const client of clients) {
+      if (!isClinicAutomationEnabled(client.id)) {
+        console.log(`[Daily Tracker] Skipping disabled clinic: ${client.company_name} (${client.id})`);
+        continue;
+      }
       const serviceArea = client.service_area || '';
       
       // Fetch matching gbp_account to get AI-suggested keywords

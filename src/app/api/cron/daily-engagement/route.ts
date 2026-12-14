@@ -1,8 +1,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { generatePostCopy } from '@/lib/gemini';
+import { validateCronSecret } from '@/lib/routeSecurity';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 
 export async function GET(request: NextRequest) {
+  // STRICT CRON AUTHENTICATION: Fails closed if CRON_SECRET is missing or invalid
+  const cronCheck = validateCronSecret(request);
+  if (!cronCheck.authorized) {
+    return cronCheck.response!;
+  }
+
   try {
     const baseUrl = process.env.NEXT_PUBLIC_BASE_URL || 'http://localhost:3000';
 
@@ -29,6 +37,11 @@ export async function GET(request: NextRequest) {
     const logs = [];
 
     for (const client of clients) {
+      if (!isClinicAutomationEnabled(client.id)) {
+        console.log(`[Daily Engagement] Skipping disabled clinic: ${client.company_name} (${client.id})`);
+        logs.push(`Skipped disabled clinic: ${client.company_name}`);
+        continue;
+      }
       try {
         console.log(`[Daily Engagement] Processing client: ${client.company_name} (${client.id})`);
         

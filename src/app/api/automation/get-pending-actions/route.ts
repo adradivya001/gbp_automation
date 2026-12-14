@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
-import { generatePostCopy } from '@/lib/gemini';
 
-// GET endpoint to return data for all clients to feed the Tampermonkey Userscript
+// GET endpoint to return data for all clients to feed the Tampermonkey Userscript / dashboard
+// Read-only endpoint: DOES NOT invoke OpenAI or Gemini.
 export async function GET(request: NextRequest) {
   // Add CORS headers to allow local Tampermonkey requests from https://business.google.com
   const headers = new Headers({
@@ -39,36 +39,23 @@ export async function GET(request: NextRequest) {
         .eq('client_id', client.id);
 
       const businessType = client.onboarding_details?.business_type || 'healthcare';
-      let nextPostCopy = 'No topic blueprint found. Recalculate optimization first.';
 
-      if (gbpAccount?.ai_optimized_payload) {
-        const payload = gbpAccount.ai_optimized_payload;
-        
-        // Count already published posts
-        const { count } = await supabaseAdmin
-          .from('gbp_posts')
-          .select('id', { count: 'exact', head: true })
-          .eq('client_id', client.id)
-          .eq('status', 'published');
+      // 3. Retrieve existing pending or draft post from database (read-only, no AI generation)
+      let nextPostCopy = 'No pending draft found. Schedule a post or run daily engagement.';
 
-        const nextWeekIndex = (count || 0) + 1;
-        const weeklyPlan = payload.weekly_posting_plan || [];
-        const blueprint = weeklyPlan.find((p: any) => p.week === nextWeekIndex) || weeklyPlan[0];
+      const { data: pendingPost } = await supabaseAdmin
+        .from('gbp_posts')
+        .select('post_text, topic, call_to_action_type')
+        .eq('client_id', client.id)
+        .in('status', ['draft', 'scheduled'])
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
 
-        const gbpData = Array.isArray(client.gbp_automations) ? client.gbp_automations[0] : client.gbp_automations;
-        const primaryCategory = gbpData?.primary_category || client.primary_category || 'Business';
-        const targetKeywords = gbpData?.target_keywords || client.target_keywords || [];
-
-        if (blueprint) {
-          nextPostCopy = await generatePostCopy(
-            client.company_name,
-            primaryCategory,
-            client.service_area,
-            targetKeywords,
-            blueprint.topic,
-            businessType
-          );
-        }
+      if (pendingPost?.post_text) {
+        nextPostCopy = pendingPost.post_text;
+      } else if (!gbpAccount?.ai_optimized_payload) {
+        nextPostCopy = 'No topic blueprint found. Recalculate optimization first.';
       }
 
       payloadList.push({

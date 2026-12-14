@@ -51,22 +51,26 @@ export async function GET(request: NextRequest) {
     const accounts = accountsResponse.data.accounts || [];
     let allLocations: { name: string; title: string; storeCode?: string }[] = [];
 
-    // 4. Fetch locations for each account
+    // 4. Fetch locations for each account with pagination support
     for (const acc of accounts) {
       try {
-        const locationsUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?readMask=name,title,storeCode`;
-        const locationsResponse = await axios.get(locationsUrl, {
-          headers: { Authorization: `Bearer ${accessToken}` }
-        });
-        const locations = locationsResponse.data.locations || [];
-        
-        for (const loc of locations) {
-          allLocations.push({
-            name: loc.name,
-            title: loc.title,
-            storeCode: loc.storeCode
+        let pageToken = '';
+        do {
+          const locationsUrl = `https://mybusinessbusinessinformation.googleapis.com/v1/${acc.name}/locations?readMask=name,title,storeCode&pageSize=100${pageToken ? `&pageToken=${pageToken}` : ''}`;
+          const locationsResponse = await axios.get(locationsUrl, {
+            headers: { Authorization: `Bearer ${accessToken}` }
           });
-        }
+          const locations = locationsResponse.data.locations || [];
+          
+          for (const loc of locations) {
+            allLocations.push({
+              name: loc.name,
+              title: loc.title,
+              storeCode: loc.storeCode
+            });
+          }
+          pageToken = locationsResponse.data.nextPageToken || '';
+        } while (pageToken);
       } catch (locErr: any) {
         console.warn(`Failed to fetch locations for account "${acc.name}":`, locErr.message);
       }

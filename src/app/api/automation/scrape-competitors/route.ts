@@ -6,6 +6,8 @@ import { getSEORecommendations } from '@/lib/gemini';
 import { getApprovedTrendForNiche } from '@/lib/sheetsService';
 import { sendEmail } from '@/lib/emailService';
 import { getRankViaSerpApi, getRankViaPuppeteer } from '@/lib/rankService';
+import { validateAppOrCronAccess, timingSafeEqualStrings } from '@/lib/routeSecurity';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 import axios from 'axios';
 import puppeteer from 'puppeteer';
 import fs from 'fs';
@@ -16,12 +18,44 @@ import fs from 'fs';
 // Trigger endpoint to perform competitor scraping and AI analysis
 // Query param: client_id
 export async function GET(request: NextRequest) {
+  // Authentication check: Enforce valid secret or same-origin browser request
+  const authCheck = validateAppOrCronAccess(request);
+  if (!authCheck.authorized) {
+    return authCheck.response!;
+  }
+
   const { searchParams } = new URL(request.url);
   const clientId = searchParams.get('client_id');
-  const forceRefresh = searchParams.get('force_refresh') === 'true';
+  const rawForceRefresh = searchParams.get('force_refresh') === 'true';
+
+  // Secure force_refresh cache-bypass: MUST have valid CRON_SECRET to bypass 30-day cache
+  const authHeader = request.headers.get('authorization') || '';
+  const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.substring(7).trim() : '';
+  const querySecret = (searchParams.get('secret') || '').trim();
+  const cronSecret = process.env.CRON_SECRET;
+
+  const isAuthorizedToBypass = Boolean(
+    cronSecret && (
+      (bearerToken && timingSafeEqualStrings(bearerToken, cronSecret)) ||
+      (querySecret && timingSafeEqualStrings(querySecret, cronSecret))
+    )
+  );
+
+  // If force_refresh was requested without explicit secret, ignore it and preserve cache
+  const forceRefresh = rawForceRefresh && isAuthorizedToBypass;
 
   if (!clientId) {
     return NextResponse.json({ error: 'Missing client_id parameter' }, { status: 400 });
+  }
+
+  // Basic UUID format validation to prevent arbitrary injection
+  const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!uuidRegex.test(clientId)) {
+    return NextResponse.json({ error: 'Invalid client_id format' }, { status: 400 });
+  }
+
+  if (!isClinicAutomationEnabled(clientId)) {
+    return NextResponse.json({ error: 'Automation is switched OFF for this clinic.', skipped: true }, { status: 403 });
   }
 
   try {
@@ -133,64 +167,88 @@ export async function GET(request: NextRequest) {
       }
     }
 
-    // 5. Execute Gemini Analysis to optimize listing
-    console.log('Sending competitor details to Gemini AI for SEO suggestions...');
-    const geminiCompetitorBlock = competitors.map((c) => ({
-      name: c.competitor_name,
-      categories: c.categories_found,
-      reviews: c.reviews_scraped
-    }));
+    let recommendations: any = null;
+    let reusedExistingRecommendations = false;
 
-    const businessType = client.onboarding_details?.business_type || 'healthcare';
+    // Check if client already has valid AI recommendations within last 30 days
+    if (!forceRefresh) {
+      const { data: existingGbpAccount } = await supabaseAdmin
+        .from('gbp_accounts')
+        .select('ai_optimized_payload, last_synced_at')
+        .eq('client_id', clientId)
+        .maybeSingle();
 
-    const recommendations = await getSEORecommendations(
-      client.company_name,
-      client.primary_category,
-      client.service_area,
-      client.target_keywords || [],
-      geminiCompetitorBlock,
-      businessType
-    );
-
-    // 5b. Enrich with live Approved Niche Trends (Secret Sauce) from Google Sheet
-    try {
-      console.log(`Checking Google Sheet for verified secret sauce trends for category: "${client.primary_category}"...`);
-      const approvedTrend = await getApprovedTrendForNiche(client.primary_category || client.company_name);
-      if (approvedTrend) {
-        console.log(`Found verified Secret Sauce data for "${approvedTrend.niche}"! Enriching AI recommendations...`);
-        // Merge verified keywords at the very top of recommendations
-        const existingKeywords = recommendations.keyword_recommendations || [];
-        recommendations.keyword_recommendations = Array.from(new Set([
-          ...approvedTrend.trendingKeywords,
-          ...existingKeywords
-        ])).slice(0, 25);
-
-        // Merge recommended secondary categories
-        if (approvedTrend.recommendedCategories.length > 0) {
-          const existingCategories = recommendations.recommended_categories?.secondary || [];
-          if (!recommendations.recommended_categories) {
-            recommendations.recommended_categories = { primary: client.primary_category || '', secondary: [] };
-          }
-          recommendations.recommended_categories.secondary = Array.from(new Set([
-            ...approvedTrend.recommendedCategories,
-            ...existingCategories
-          ])).slice(0, 5);
+      if (existingGbpAccount?.ai_optimized_payload) {
+        const lastSync = existingGbpAccount.last_synced_at ? new Date(existingGbpAccount.last_synced_at).getTime() : 0;
+        const thirtyDaysMs = 30 * 24 * 3600 * 1000;
+        if (Date.now() - lastSync < thirtyDaysMs) {
+          console.log(`[Cost Guardrail] Reusing existing valid AI recommendations for client "${client.company_name}" ($0.00 spent).`);
+          recommendations = existingGbpAccount.ai_optimized_payload;
+          reusedExistingRecommendations = true;
         }
-
-        // Merge seasonal FAQs
-        if (approvedTrend.faqs.length > 0) {
-          const existingFaqs = recommendations.faqs || [];
-          const newFaqObjects = approvedTrend.faqs.map(q => ({
-            question: q,
-            answer: `Please contact our ${client.company_name} consultation desk for detailed information and assistance regarding ${q.toLowerCase().replace(/\?$/, '')}.`
-          }));
-          recommendations.faqs = [...newFaqObjects, ...existingFaqs].slice(0, 10);
-        }
-      } else {
-        console.log('No approved rows matched in Google Sheet; proceeding with standard AI recommendations.');
       }
-    } catch (sheetErr: any) {
-      console.warn('Secret Sauce Google Sheet lookup warning:', sheetErr.message);
+    }
+
+    if (!reusedExistingRecommendations) {
+      // 5. Execute Anthropic AI Analysis to optimize listing
+      console.log('Sending competitor details to Anthropic Claude AI for SEO suggestions...');
+      const geminiCompetitorBlock = competitors.map((c) => ({
+        name: c.competitor_name,
+        categories: c.categories_found,
+        reviews: c.reviews_scraped
+      }));
+
+      const businessType = client.onboarding_details?.business_type || 'healthcare';
+
+      recommendations = await getSEORecommendations(
+        client.company_name,
+        client.primary_category,
+        client.service_area,
+        client.target_keywords || [],
+        geminiCompetitorBlock,
+        businessType
+      );
+
+      // 5b. Enrich with live Approved Niche Trends (Secret Sauce) from Google Sheet
+      try {
+        console.log(`Checking Google Sheet for verified secret sauce trends for category: "${client.primary_category}"...`);
+        const approvedTrend = await getApprovedTrendForNiche(client.primary_category || client.company_name);
+        if (approvedTrend) {
+          console.log(`Found verified Secret Sauce data for "${approvedTrend.niche}"! Enriching AI recommendations...`);
+          // Merge verified keywords at the very top of recommendations
+          const existingKeywords = recommendations.keyword_recommendations || [];
+          recommendations.keyword_recommendations = Array.from(new Set([
+            ...approvedTrend.trendingKeywords,
+            ...existingKeywords
+          ])).slice(0, 25);
+
+          // Merge recommended secondary categories
+          if (approvedTrend.recommendedCategories.length > 0) {
+            const existingCategories = recommendations.recommended_categories?.secondary || [];
+            if (!recommendations.recommended_categories) {
+              recommendations.recommended_categories = { primary: client.primary_category || '', secondary: [] };
+            }
+            recommendations.recommended_categories.secondary = Array.from(new Set([
+              ...approvedTrend.recommendedCategories,
+              ...existingCategories
+            ])).slice(0, 5);
+          }
+
+          // Merge seasonal FAQs
+          if (approvedTrend.faqs.length > 0) {
+            const existingFaqs = recommendations.faqs || [];
+            const newFaqObjects = approvedTrend.faqs.map(q => ({
+              question: q,
+              answer: `Please contact our ${client.company_name} consultation desk for detailed information and assistance regarding ${q.toLowerCase().replace(/\?$/, '')}.`
+            }));
+            recommendations.faqs = [...newFaqObjects, ...existingFaqs].slice(0, 10);
+          }
+        } else {
+          console.log('No approved rows matched in Google Sheet; proceeding with standard AI recommendations.');
+        }
+      } catch (sheetErr: any) {
+        console.warn('Secret Sauce Google Sheet lookup warning:', sheetErr.message);
+      }
     }
 
     // 6. Save recommendations back to client's `public.gbp_accounts` record

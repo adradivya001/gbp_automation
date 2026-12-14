@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase-admin';
 import { getRankViaSerpApi, getRankViaPuppeteer } from '@/lib/rankService';
 import { sendEmail } from '@/lib/emailService';
+import { validateCronSecret } from '@/lib/routeSecurity';
+import { isClinicAutomationEnabled } from '@/lib/automationStatus';
 
 export async function GET(req: NextRequest) {
-  // Validate basic auth/cron secret to prevent abuse
-  const authHeader = req.headers.get('authorization');
-  if (process.env.CRON_SECRET && authHeader !== `Bearer ${process.env.CRON_SECRET}`) {
-    // return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    // Note: Commented out for local testing. In production, uncomment the above.
+  // STRICT CRON AUTHENTICATION: Fails closed if CRON_SECRET is missing or invalid
+  const cronCheck = validateCronSecret(req);
+  if (!cronCheck.authorized) {
+    return cronCheck.response!;
   }
 
   try {
@@ -39,6 +40,10 @@ export async function GET(req: NextRequest) {
     const todayStr = new Date().toISOString().split('T')[0];
 
     for (const client of clients) {
+      if (!isClinicAutomationEnabled(client.id)) {
+        console.log(`[Weekly Report] Skipping disabled clinic: ${client.company_name} (${client.id})`);
+        continue;
+      }
       console.log(`Processing weekly report for ${client.company_name}...`);
 
       const keywords = client.target_keywords || [];

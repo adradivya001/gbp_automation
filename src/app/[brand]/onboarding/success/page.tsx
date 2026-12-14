@@ -63,7 +63,12 @@ function OnboardingSuccessContent() {
               } else if (locData.locations) {
                 setGoogleLocations(locData.locations);
                 if (locData.locations.length > 0) {
-                  setSelectedLocationId(locData.locations[0].name);
+                  const clientNameNorm = (data.company_name || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                  const matched = locData.locations.find((l: any) => {
+                    const titleNorm = (l.title || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    return clientNameNorm && (titleNorm.includes(clientNameNorm) || clientNameNorm.includes(titleNorm));
+                  }) || locData.locations[0];
+                  setSelectedLocationId(matched.name);
                 }
               }
             })
