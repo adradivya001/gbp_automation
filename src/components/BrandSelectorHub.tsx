@@ -14,7 +14,8 @@ import {
   HeartPulse, 
   BookOpen, 
   Star,
-  Activity
+  Activity,
+  ShoppingBag
 } from 'lucide-react';
 
 export default function BrandSelectorHub() {
@@ -40,7 +41,7 @@ export default function BrandSelectorHub() {
         </p>
       </div>
 
-      <div className="sm:mx-auto sm:w-full sm:max-w-5xl relative z-10 grid grid-cols-1 md:grid-cols-2 gap-8">
+      <div className="sm:mx-auto sm:w-full sm:max-w-7xl relative z-10 grid grid-cols-1 md:grid-cols-3 gap-8">
         
         {/* Card 1: Medcy Healthcare */}
         <div className="group bg-white border-2 border-emerald-100 hover:border-emerald-300 rounded-3xl p-8 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-emerald-500/10 shadow-sm relative overflow-hidden">
@@ -153,6 +154,65 @@ export default function BrandSelectorHub() {
             <a
               href="/ottobon/onboarding"
               className="flex items-center justify-center gap-1.5 px-4 py-3 bg-indigo-50 hover:bg-indigo-100 text-indigo-900 border border-indigo-200 text-sm font-bold rounded-2xl transition-all cursor-pointer text-center"
+            >
+              <UserPlus className="h-4 w-4" />
+              <span>Onboard</span>
+            </a>
+          </div>
+        </div>
+
+        {/* Card 3: Retail & Local Business */}
+        <div className="group bg-white border-2 border-amber-100 hover:border-amber-300 rounded-3xl p-8 flex flex-col justify-between transition-all duration-300 hover:-translate-y-1.5 hover:shadow-2xl hover:shadow-amber-500/10 shadow-sm relative overflow-hidden">
+          <div className="absolute top-0 right-0 w-32 h-32 bg-amber-50 rounded-bl-full -z-0 transition-transform group-hover:scale-110" />
+
+          <div className="relative z-10">
+            <div className="flex items-center justify-between mb-6">
+              <div className="p-3.5 bg-amber-600 text-white rounded-2xl shadow-md shadow-amber-600/20">
+                <ShoppingBag className="h-7 w-7 stroke-[2.5]" />
+              </div>
+              <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-amber-50 text-amber-800 border border-amber-200 flex items-center gap-1.5">
+                <MapPin className="h-3.5 w-3.5" /> Retail &amp; Stores
+              </span>
+            </div>
+
+            <h2 className="text-2xl sm:text-3xl font-black text-slate-900 group-hover:text-amber-700 transition-colors">
+              Retail Clients
+            </h2>
+            <p className="mt-1 text-xs font-extrabold uppercase tracking-wider text-amber-600">
+              Clothing Stores, Showrooms &amp; Local Shops
+            </p>
+
+            <p className="mt-4 text-sm text-slate-600 leading-relaxed font-normal">
+              Local SEO and GBP automation for clothing stores, boutiques, showrooms, and retail businesses targeting neighborhood shoppers.
+            </p>
+
+            <ul className="mt-6 space-y-3 border-t border-slate-100 pt-6">
+              <li className="flex items-center gap-2.5 text-xs text-slate-700 font-semibold">
+                <ShieldCheck className="h-4 w-4 text-amber-600 shrink-0" />
+                Local Store &amp; Brand Category Optimization
+              </li>
+              <li className="flex items-center gap-2.5 text-xs text-slate-700 font-semibold">
+                <Star className="h-4 w-4 text-amber-500 shrink-0" />
+                Customer Review AI Replies &amp; Store Updates
+              </li>
+              <li className="flex items-center gap-2.5 text-xs text-slate-700 font-semibold">
+                <Zap className="h-4 w-4 text-amber-600 shrink-0" />
+                Near-Me &amp; Locality Keyword Tracking
+              </li>
+            </ul>
+          </div>
+
+          <div className="relative z-10 mt-8 pt-6 border-t border-slate-100 flex flex-col sm:flex-row gap-3">
+            <a
+              href="/dashboard?brand=retail"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-amber-600 hover:bg-amber-700 text-white text-sm font-extrabold rounded-2xl shadow-md shadow-amber-600/20 transition-all cursor-pointer text-center"
+            >
+              <LayoutDashboard className="h-4 w-4" />
+              <span>Retail Dashboard</span>
+            </a>
+            <a
+              href="/retail/onboarding"
+              className="flex items-center justify-center gap-1.5 px-4 py-3 bg-amber-50 hover:bg-amber-100 text-amber-900 border border-amber-200 text-sm font-bold rounded-2xl transition-all cursor-pointer text-center"
             >
               <UserPlus className="h-4 w-4" />
               <span>Onboard</span>

@@ -4,14 +4,14 @@
 import React, { useEffect, useState, Suspense } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { supabase } from '@/lib/supabase';
-import { 
-  Building2, 
-  MapPin, 
-  Tag, 
-  Sparkles, 
-  Loader2, 
-  TrendingUp, 
-  TrendingDown, 
+import {
+  Building2,
+  MapPin,
+  Tag,
+  Sparkles,
+  Loader2,
+  TrendingUp,
+  TrendingDown,
   Minus,
   CheckCircle,
   Copy,
@@ -57,22 +57,28 @@ function DashboardContent() {
   const initialClientId = searchParams.get('client_id');
   const initialBrandParam = searchParams.get('brand');
 
-  // Brand filter ('all' | 'medcy' | 'ottobon')
-  const [brandFilter, setBrandFilter] = useState<'all' | 'medcy' | 'ottobon'>(
-    initialBrandParam === 'medcy' ? 'medcy' : initialBrandParam === 'ottobon' ? 'ottobon' : 'all'
+  // Brand filter ('all' | 'medcy' | 'ottobon' | 'retail')
+  const [brandFilter, setBrandFilter] = useState<'all' | 'medcy' | 'ottobon' | 'retail'>(
+    initialBrandParam === 'medcy'
+      ? 'medcy'
+      : initialBrandParam === 'ottobon'
+        ? 'ottobon'
+        : initialBrandParam === 'retail'
+          ? 'retail'
+          : 'all'
   );
 
   // List of all clients
   const [clients, setClients] = useState<any[]>([]);
   const [selectedClientId, setSelectedClientId] = useState<string | null>(initialClientId);
-  
+
   // Selected client detailed states
   const [selectedClient, setSelectedClient] = useState<any>(null);
   const [gbpAccount, setGbpAccount] = useState<any>(null);
   const [competitors, setCompetitors] = useState<any[]>([]);
   const [posts, setPosts] = useState<any[]>([]);
   const [reviews, setReviews] = useState<any[]>([]);
-  
+
   const [loadingList, setLoadingList] = useState(true);
   const [loadingDetails, setLoadingDetails] = useState(false);
   const [optimizing, setOptimizing] = useState(false);
@@ -81,7 +87,7 @@ function DashboardContent() {
   const [syncingReviews, setSyncingReviews] = useState(false);
   const [pushingFAQs, setPushingFAQs] = useState(false);
   const [error, setError] = useState('');
-  
+
   // UI states
   const [copiedDesc, setCopiedDesc] = useState(false);
   const [selectedCompIndex, setSelectedCompIndex] = useState<number | null>(null);
@@ -184,7 +190,7 @@ function DashboardContent() {
       const allClients = data || [];
       setClients(allClients);
       fetchAutomationStatuses();
-      
+
       // Determine initial selection based on brandFilter if no client selected yet
       if (!selectedClientId && allClients.length > 0) {
         let initialList = allClients;
@@ -192,6 +198,8 @@ function DashboardContent() {
           initialList = allClients.filter(c => c.onboarding_details?.brand === 'medcy' || c.onboarding_details?.business_type === 'healthcare');
         } else if (brandFilter === 'ottobon') {
           initialList = allClients.filter(c => c.onboarding_details?.brand === 'ottobon' || c.onboarding_details?.business_type === 'education');
+        } else if (brandFilter === 'retail') {
+          initialList = allClients.filter(c => c.onboarding_details?.brand === 'retail' || c.onboarding_details?.business_type === 'retail');
         }
         setSelectedClientId(initialList.length > 0 ? initialList[0].id : allClients[0].id);
       }
@@ -278,7 +286,7 @@ function DashboardContent() {
   useEffect(() => {
     if (selectedClientId) {
       fetchClientDetails(selectedClientId);
-      
+
       // Update the URL without reloading the page so it bookmarkable
       const url = new URL(window.location.href);
       url.searchParams.set('client_id', selectedClientId);
@@ -310,11 +318,11 @@ function DashboardContent() {
     if (!selectedClientId) return;
     setApprovingPlan(true);
     setError('');
-    
+
     try {
       // Extract the currently proposed keywords (in case we add edit functionality later, for now we just pass what the AI recommended)
       const currentKeywords = gbpAccount?.ai_optimized_payload?.keyword_recommendations || [];
-      
+
       const response = await fetch(`/api/automation/approve-plan`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -323,9 +331,9 @@ function DashboardContent() {
           approved_keywords: currentKeywords
         })
       });
-      
+
       const result = await safelyParseResponse(response, 'Failed to approve SEO plan.');
-      
+
       alert('SEO Keywords Approved! The system is now automatically pushing these changes to Google.');
       await fetchClientDetails(selectedClientId);
     } catch (err: any) {
@@ -358,7 +366,7 @@ function DashboardContent() {
       const copyText = faqsList
         .map((faq: any, i: number) => `Question ${i + 1}: ${faq.question}\nAnswer ${i + 1}: ${faq.answer}`)
         .join('\n\n');
-      
+
       navigator.clipboard.writeText(copyText);
       alert(
         'All FAQs copied to clipboard!\n\n' +
@@ -536,7 +544,7 @@ function DashboardContent() {
     setError('');
     try {
       const bioText = `Meet our specialist: ${doc.name} - ${doc.specialty}. ${doc.bio || ''}`;
-      
+
       const { data: newPost, error: dbErr } = await supabase
         .from('gbp_posts')
         .insert([
@@ -596,17 +604,23 @@ function DashboardContent() {
 
   // Helper to determine rank delta indicators (e.g. did they go up or down compared to last rank check)
   const getRankIndicator = (keyword: string, currentRank: number | string, history: any[]) => {
-    if (!history || history.length < 2) return <Minus className="h-4 w-4 text-slate-500" />;
-    
+    if (!history || history.length < 2) return <span className="text-xs text-slate-400 font-medium">—</span>;
+
     // Find the previous rank check that has rankings
     const prevEntry = history[history.length - 2];
     const prevRank = prevEntry?.rankings?.[keyword];
 
-    if (!prevRank || prevRank === '20+' || currentRank === '20+') {
-      if (prevRank === '20+' && currentRank !== '20+') {
-        return <span className="flex items-center text-xs font-semibold text-emerald-400 gap-0.5"><TrendingUp className="h-3.5 w-3.5" /> Entered Top 20</span>;
-      }
-      return <Minus className="h-4 w-4 text-slate-500" />;
+    const isCurUnranked = !currentRank || currentRank === '20+' || currentRank === 'Unranked';
+    const isPrevUnranked = !prevRank || prevRank === '20+' || prevRank === 'Unranked';
+
+    if (isPrevUnranked && !isCurUnranked) {
+      return <span className="inline-flex items-center text-xs font-semibold text-emerald-600 gap-1"><TrendingUp className="h-3.5 w-3.5" /> Now found</span>;
+    }
+    if (!isPrevUnranked && isCurUnranked) {
+      return <span className="inline-flex items-center text-xs font-semibold text-slate-500 gap-1">Not found (20+)</span>;
+    }
+    if (isPrevUnranked && isCurUnranked) {
+      return <span className="text-xs text-slate-400 font-medium">—</span>;
     }
 
     const curVal = Number(currentRank);
@@ -614,12 +628,12 @@ function DashboardContent() {
 
     if (curVal < prevVal) {
       // Lower number is a higher rank! (e.g. #3 is better than #5)
-      return <span className="flex items-center text-xs font-semibold text-emerald-400 gap-0.5"><TrendingUp className="h-3.5 w-3.5" /> +{prevVal - curVal}</span>;
+      return <span className="inline-flex items-center text-xs font-semibold text-emerald-600 gap-1"><TrendingUp className="h-3.5 w-3.5" /> Improved {prevVal - curVal}</span>;
     } else if (curVal > prevVal) {
-      return <span className="flex items-center text-xs font-semibold text-rose-400 gap-0.5"><TrendingDown className="h-3.5 w-3.5" /> -{curVal - prevVal}</span>;
+      return <span className="inline-flex items-center text-xs font-semibold text-rose-600 gap-1"><TrendingDown className="h-3.5 w-3.5" /> Dropped {curVal - prevVal}</span>;
     }
-    
-    return <span className="flex items-center text-xs text-slate-500 font-semibold">Stable</span>;
+
+    return <span className="inline-flex items-center text-xs text-slate-500 font-semibold">No change</span>;
   };
 
   if (loadingList) {
@@ -643,14 +657,17 @@ function DashboardContent() {
     if (brandFilter === 'ottobon') {
       return c.onboarding_details?.brand === 'ottobon' || c.onboarding_details?.business_type === 'education';
     }
+    if (brandFilter === 'retail') {
+      return c.onboarding_details?.brand === 'retail' || c.onboarding_details?.business_type === 'retail';
+    }
     return true;
   });
 
-  const portalTitle = brandFilter === 'medcy' ? 'MEDCY HEALTHCARE' : brandFilter === 'ottobon' ? 'OTTOBON EDUCATION' : 'AGENCY MASTER';
+  const portalTitle = brandFilter === 'medcy' ? 'MEDCY HEALTHCARE' : brandFilter === 'ottobon' ? 'OTTOBON EDUCATION' : brandFilter === 'retail' ? 'RETAIL & STORES' : 'AGENCY MASTER';
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 flex flex-col lg:flex-row">
-      
+
       {/* 1. Sidebar - Client Selector */}
       <aside className="w-full lg:w-80 border-b lg:border-b-0 lg:border-r border-slate-200 bg-white flex flex-col shrink-0 shadow-xs z-10">
         <div className="p-5 border-b border-slate-200 flex flex-col gap-3">
@@ -682,11 +699,10 @@ function DashboardContent() {
                   setSelectedClientId(medcyList[0].id);
                 }
               }}
-              className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
-                brandFilter === 'medcy'
-                  ? 'bg-emerald-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
+              className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${brandFilter === 'medcy'
+                ? 'bg-emerald-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
             >
               🩺 Medcy
             </button>
@@ -698,21 +714,19 @@ function DashboardContent() {
                   setSelectedClientId(ottobonList[0].id);
                 }
               }}
-              className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
-                brandFilter === 'ottobon'
-                  ? 'bg-indigo-600 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
+              className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${brandFilter === 'ottobon'
+                ? 'bg-indigo-600 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
             >
               🎓 Ottobon
             </button>
             <button
               onClick={() => setBrandFilter('all')}
-              className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${
-                brandFilter === 'all'
-                  ? 'bg-slate-900 text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
-              }`}
+              className={`py-1.5 px-1 rounded-lg text-[11px] font-extrabold transition-all cursor-pointer ${brandFilter === 'all'
+                ? 'bg-slate-900 text-white shadow-xs'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/50'
+                }`}
             >
               🌐 All ({clients.length})
             </button>
@@ -750,27 +764,24 @@ function DashboardContent() {
                       setSelectedClientId(c.id);
                     }
                   }}
-                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl transition-all text-left group cursor-pointer ${
-                    isSelected 
-                      ? isHealthcare 
-                        ? 'bg-emerald-700 border border-emerald-700 text-white shadow-md'
-                        : 'bg-indigo-700 border border-indigo-700 text-white shadow-md'
-                      : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-transparent'
-                  }`}
+                  className={`w-full flex items-center justify-between gap-2 px-3.5 py-3 rounded-2xl transition-all text-left group cursor-pointer ${isSelected
+                    ? isHealthcare
+                      ? 'bg-emerald-700 border border-emerald-700 text-white shadow-md'
+                      : 'bg-indigo-700 border border-indigo-700 text-white shadow-md'
+                    : 'hover:bg-slate-100 text-slate-700 hover:text-slate-900 border border-transparent'
+                    }`}
                 >
                   <div className="flex items-center gap-3 min-w-0">
                     {c.logo_url ? (
-                      <img 
-                        src={c.logo_url} 
-                        alt="" 
-                        className={`w-9 h-9 rounded-lg object-contain p-0.5 shrink-0 ${
-                          isSelected ? 'bg-white border border-transparent' : 'bg-white border border-slate-200 shadow-2xs'
-                        }`} 
+                      <img
+                        src={c.logo_url}
+                        alt=""
+                        className={`w-9 h-9 rounded-lg object-contain p-0.5 shrink-0 ${isSelected ? 'bg-white border border-transparent' : 'bg-white border border-slate-200 shadow-2xs'
+                          }`}
                       />
                     ) : (
-                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${
-                        isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 border border-slate-200 text-slate-500 group-hover:text-slate-900'
-                      }`}>
+                      <div className={`w-9 h-9 rounded-lg flex items-center justify-center shrink-0 ${isSelected ? 'bg-white/20 text-white' : 'bg-slate-100 border border-slate-200 text-slate-500 group-hover:text-slate-900'
+                        }`}>
                         <Building2 className="h-4.5 w-4.5" />
                       </div>
                     )}
@@ -784,15 +795,14 @@ function DashboardContent() {
                     disabled={isToggling}
                     onClick={(e) => handleToggleAutomation(c.id, isAutomationOn, e)}
                     title={isAutomationOn ? 'Automation ON (click to pause)' : 'Automation OFF (click to resume)'}
-                    className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold tracking-wide transition-colors border ${
-                      isAutomationOn
-                        ? isSelected
-                          ? 'bg-emerald-500/30 border-emerald-300/60 text-white hover:bg-emerald-500/50'
-                          : 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
-                        : isSelected
-                          ? 'bg-slate-900/40 border-slate-300/40 text-slate-200 hover:bg-slate-900/60'
-                          : 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
-                    } ${isToggling ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
+                    className={`shrink-0 px-2 py-1 rounded-full text-[10px] font-bold tracking-wide transition-colors border ${isAutomationOn
+                      ? isSelected
+                        ? 'bg-emerald-500/30 border-emerald-300/60 text-white hover:bg-emerald-500/50'
+                        : 'bg-emerald-50 border-emerald-300 text-emerald-700 hover:bg-emerald-100'
+                      : isSelected
+                        ? 'bg-slate-900/40 border-slate-300/40 text-slate-200 hover:bg-slate-900/60'
+                        : 'bg-slate-100 border-slate-300 text-slate-500 hover:bg-slate-200'
+                      } ${isToggling ? 'opacity-50 cursor-wait' : 'cursor-pointer'}`}
                   >
                     {isToggling ? '...' : isAutomationOn ? 'ON' : 'OFF'}
                   </button>
@@ -809,7 +819,7 @@ function DashboardContent() {
 
       {/* 2. Main Content Display Panel */}
       <main className="flex-grow flex flex-col min-w-0 bg-slate-50">
-        
+
         {selectedClientId && selectedClient ? (
           loadingDetails ? (
             <div className="flex-grow flex items-center justify-center">
@@ -820,15 +830,15 @@ function DashboardContent() {
             </div>
           ) : (
             <div className="p-6 sm:p-10 overflow-y-auto space-y-8 flex-grow">
-              
+
               {/* Header profile details */}
               <div className="flex flex-col sm:flex-row items-center justify-between gap-6 p-6 sm:p-8 bg-white border border-slate-200 rounded-3xl shadow-md shadow-slate-200/50">
                 <div className="flex flex-col sm:flex-row items-center gap-4 text-center sm:text-left">
                   {selectedClient.logo_url ? (
-                    <img 
-                      src={selectedClient.logo_url} 
-                      alt="Logo" 
-                      className="w-16 h-16 rounded-2xl object-contain bg-white border border-slate-200 p-1 shadow-xs" 
+                    <img
+                      src={selectedClient.logo_url}
+                      alt="Logo"
+                      className="w-16 h-16 rounded-2xl object-contain bg-white border border-slate-200 p-1 shadow-xs"
                     />
                   ) : (
                     <div className="w-16 h-16 rounded-2xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-900 shadow-xs">
@@ -838,11 +848,10 @@ function DashboardContent() {
                   <div>
                     <h2 className="text-2xl font-extrabold text-slate-900">{selectedClient.company_name}</h2>
                     <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 mt-2">
-                      <span className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full border ${
-                        (selectedClient.onboarding_details?.business_type || 'healthcare') === 'healthcare'
-                          ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
-                          : 'bg-indigo-50 text-indigo-800 border-indigo-200/80'
-                      }`}>
+                      <span className={`text-[11px] font-extrabold px-2.5 py-1 rounded-full border ${(selectedClient.onboarding_details?.business_type || 'healthcare') === 'healthcare'
+                        ? 'bg-emerald-50 text-emerald-800 border-emerald-200/80'
+                        : 'bg-indigo-50 text-indigo-800 border-indigo-200/80'
+                        }`}>
                         {(selectedClient.onboarding_details?.business_type || 'healthcare') === 'healthcare' ? '🏥 Healthcare' : '🎓 Education'}
                       </span>
                       <span className="text-xs font-extrabold px-3 py-1 rounded-full bg-slate-100 text-slate-700 border border-slate-200">
@@ -1137,12 +1146,13 @@ function DashboardContent() {
                         <tr className="border-b border-slate-200 text-slate-500 text-xs font-extrabold uppercase tracking-wider">
                           <th className="pb-3 font-semibold">Target Keyword</th>
                           <th className="pb-3 text-center font-semibold">Current Rank</th>
-                          <th className="pb-3 text-center font-semibold">Trend</th>
+                          <th className="pb-3 text-center font-semibold">Movement</th>
                           <th className="pb-3 text-right font-semibold">Last Checked</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
                         {Object.entries(selectedClient.onboarding_details.rank_history[selectedClient.onboarding_details.rank_history.length - 1].rankings || {}).map(([keyword, rank]: any) => {
+                          const history = selectedClient.onboarding_details.rank_history;
                           const isRanked = rank !== '20+' && rank !== 'Unranked';
                           return (
                             <tr key={keyword} className="hover:bg-slate-50 transition-colors">
@@ -1151,19 +1161,18 @@ function DashboardContent() {
                                 {keyword}
                               </td>
                               <td className="py-3.5 text-center">
-                                <span className={`inline-block px-2.5 py-1 rounded-md text-xs font-extrabold border ${
-                                  isRanked 
-                                    ? 'bg-emerald-50 border-emerald-200 text-emerald-800' 
-                                    : 'bg-slate-100 border-slate-200 text-slate-600'
-                                }`}>
+                                <span className={`inline-block px-2.5 py-1 rounded-md text-xs font-extrabold border ${isRanked
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+                                  : 'bg-slate-100 border-slate-200 text-slate-600'
+                                  }`}>
                                   {isRanked ? `#${rank}` : '20+'}
                                 </span>
                               </td>
                               <td className="py-3.5 text-center">
-                                {getRankIndicator(keyword, rank, selectedClient.onboarding_details.rank_history)}
+                                {getRankIndicator(keyword, rank, history)}
                               </td>
                               <td className="py-3.5 text-right text-xs text-slate-500 font-mono font-semibold">
-                                {selectedClient.onboarding_details.rank_history[selectedClient.onboarding_details.rank_history.length - 1].date}
+                                {history[history.length - 1].date}
                               </td>
                             </tr>
                           );
@@ -1184,7 +1193,7 @@ function DashboardContent() {
                 {selectedClient.onboarding_details?.rank_history && selectedClient.onboarding_details.rank_history.length > 0 && (() => {
                   const latestHistory = selectedClient.onboarding_details.rank_history[selectedClient.onboarding_details.rank_history.length - 1];
                   const latestRankings = latestHistory?.rankings || {};
-                  
+
                   const unrankedKeywords: string[] = [];
                   Object.entries(latestRankings).forEach(([key, val]) => {
                     if (val === '20+' || val === 'Unranked') {
@@ -1245,7 +1254,7 @@ function DashboardContent() {
 
               {/* Main content grid split */}
               <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-                
+
                 {/* 4. AI Recommendation Panel */}
                 <div className="lg:col-span-2 space-y-6">
                   <div className="bg-white border border-slate-200 p-6 sm:p-8 rounded-3xl shadow-md shadow-slate-200/50 space-y-6">
@@ -1262,7 +1271,7 @@ function DashboardContent() {
                           <ul className="space-y-2.5">
                             {gbpAccount.ai_optimized_payload.gaps_identified?.map((gap: string, i: number) => (
                               <li key={i} className="text-sm text-slate-800 font-semibold flex items-start gap-3">
-                                <span className="h-5 w-5 bg-indigo-100 border border-indigo-200 text-indigo-800 rounded-md flex items-center justify-center text-xs shrink-0 font-extrabold mt-0.5">{i+1}</span>
+                                <span className="h-5 w-5 bg-indigo-100 border border-indigo-200 text-indigo-800 rounded-md flex items-center justify-center text-xs shrink-0 font-extrabold mt-0.5">{i + 1}</span>
                                 <span>{gap}</span>
                               </li>
                             ))}
@@ -1348,16 +1357,14 @@ function DashboardContent() {
                               // Check if this week is already published
                               const isPublished = posts.some(p => p.title?.includes(`Week ${post.week}`));
                               return (
-                                <div key={post.week} className={`p-5 rounded-2xl border space-y-2 relative transition-all ${
-                                  isPublished 
-                                    ? 'bg-emerald-50/50 border-emerald-200 opacity-80' 
-                                    : 'bg-slate-50 border-slate-200 shadow-2xs'
-                                }`}>
-                                  <span className={`absolute top-3.5 right-3.5 text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${
-                                    isPublished
-                                      ? 'bg-emerald-100 border-emerald-200 text-emerald-800'
-                                      : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                                <div key={post.week} className={`p-5 rounded-2xl border space-y-2 relative transition-all ${isPublished
+                                  ? 'bg-emerald-50/50 border-emerald-200 opacity-80'
+                                  : 'bg-slate-50 border-slate-200 shadow-2xs'
                                   }`}>
+                                  <span className={`absolute top-3.5 right-3.5 text-[10px] font-extrabold px-2.5 py-1 rounded-full border ${isPublished
+                                    ? 'bg-emerald-100 border-emerald-200 text-emerald-800'
+                                    : 'bg-indigo-50 border-indigo-200 text-indigo-900'
+                                    }`}>
                                     {isPublished ? 'Week ' + post.week + ' Published' : 'Week ' + post.week}
                                   </span>
                                   <p className="text-[10px] text-slate-500 uppercase tracking-wider font-extrabold">Google Post blueprint</p>
@@ -1416,21 +1423,21 @@ function DashboardContent() {
                             {/* Scheduling Form */}
                             <form onSubmit={handleSchedulePhoto} className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4">
                               <p className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">Schedule & Upload New Photo</p>
-                              
+
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                                 <div className="space-y-1">
                                   <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Photo File</label>
-                                  <input 
-                                    type="file" 
+                                  <input
+                                    type="file"
                                     accept="image/*"
                                     onChange={(e) => setPhotoFile(e.target.files?.[0] || null)}
                                     required
-                                    className="w-full text-xs text-slate-800 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs" 
+                                    className="w-full text-xs text-slate-800 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs"
                                   />
                                 </div>
                                 <div className="space-y-1">
                                   <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Showcase Category</label>
-                                  <select 
+                                  <select
                                     value={photoCategory}
                                     onChange={(e) => setPhotoCategory(e.target.value)}
                                     className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-2.5 font-bold focus:outline-none focus:border-indigo-500 shadow-2xs"
@@ -1444,23 +1451,23 @@ function DashboardContent() {
                                 </div>
                                 <div className="space-y-1">
                                   <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Schedule Date & Time (Optional)</label>
-                                  <input 
-                                    type="datetime-local" 
+                                  <input
+                                    type="datetime-local"
                                     value={photoScheduleDate}
                                     onChange={(e) => setPhotoScheduleDate(e.target.value)}
-                                    className="w-full text-xs text-slate-800 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs" 
+                                    className="w-full text-xs text-slate-800 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs"
                                   />
                                 </div>
                               </div>
 
                               <div className="space-y-1">
                                 <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Caption / Alt Description</label>
-                                <textarea 
+                                <textarea
                                   value={photoCaption}
                                   onChange={(e) => setPhotoCaption(e.target.value)}
                                   placeholder="Describe this photo for Google Maps customers..."
                                   rows={2}
-                                  className="w-full text-xs text-slate-800 bg-white border border-slate-300 rounded-xl p-3 font-medium focus:outline-none focus:border-indigo-500 resize-none shadow-2xs" 
+                                  className="w-full text-xs text-slate-800 bg-white border border-slate-300 rounded-xl p-3 font-medium focus:outline-none focus:border-indigo-500 resize-none shadow-2xs"
                                 />
                               </div>
 
@@ -1492,10 +1499,10 @@ function DashboardContent() {
                                   const isPublished = item.status === 'published';
                                   return (
                                     <div key={item.id} className="p-4 bg-white rounded-2xl border border-slate-200 flex items-start gap-4 transition-all shadow-xs">
-                                      <img 
-                                        src={item.image_url} 
-                                        alt="" 
-                                        className="w-16 h-16 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0" 
+                                      <img
+                                        src={item.image_url}
+                                        alt=""
+                                        className="w-16 h-16 rounded-xl object-cover bg-slate-100 border border-slate-200 shrink-0"
                                       />
                                       <div className="flex-grow space-y-2 min-w-0">
                                         <div className="flex items-center justify-between gap-2">
@@ -1518,7 +1525,7 @@ function DashboardContent() {
                                         </div>
                                         <p className="text-xs font-semibold text-slate-800 truncate">{captionText}</p>
                                         <p className="text-[10px] font-medium text-slate-500">
-                                          {isPublished 
+                                          {isPublished
                                             ? `Published on ${item.published_at?.split('T')?.[0] || item.scheduled_at?.split('T')?.[0]}`
                                             : `Scheduled for ${new Date(item.scheduled_at).toLocaleString()}`
                                           }
@@ -1546,7 +1553,7 @@ function DashboardContent() {
                             </p>
 
                             {/* Add Doctor inline form */}
-                            <form 
+                            <form
                               onSubmit={(e) => {
                                 e.preventDefault();
                                 if (dashDocName.trim() && dashDocSpecialty.trim()) {
@@ -1568,40 +1575,40 @@ function DashboardContent() {
                               className="p-5 bg-slate-50 rounded-2xl border border-slate-200 space-y-4"
                             >
                               <p className="text-xs font-extrabold text-slate-700 uppercase tracking-wider">Register New Professional</p>
-                              
+
                               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                                 <div className="space-y-1">
                                   <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Full Name</label>
-                                  <input 
-                                    type="text" 
+                                  <input
+                                    type="text"
                                     placeholder={(selectedClient.onboarding_details?.business_type || 'healthcare') === 'education' ? "e.g., Prof. Rajesh Kumar" : "e.g., Dr. Anjali Sharma"}
                                     value={dashDocName}
                                     onChange={(e) => setDashDocName(e.target.value)}
                                     required
-                                    className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs" 
+                                    className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs"
                                   />
                                 </div>
                                 <div className="space-y-1">
                                   <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Specialty / Subspecialty</label>
-                                  <input 
-                                    type="text" 
+                                  <input
+                                    type="text"
                                     placeholder={(selectedClient.onboarding_details?.business_type || 'healthcare') === 'education' ? "e.g., Natural Language Processing" : "e.g., IVF & Reproductive Endocrinology"}
                                     value={dashDocSpecialty}
                                     onChange={(e) => setDashDocSpecialty(e.target.value)}
                                     required
-                                    className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs" 
+                                    className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-2.5 font-medium focus:outline-none focus:border-indigo-500 shadow-2xs"
                                   />
                                 </div>
                               </div>
 
                               <div className="space-y-1">
                                 <label className="text-[10px] font-extrabold text-slate-500 uppercase tracking-wider block">Biographical / Academic Profile</label>
-                                <textarea 
+                                <textarea
                                   placeholder="Highlight experience, qualifications, and special treatment offerings..."
                                   value={dashDocBio}
                                   onChange={(e) => setDashDocBio(e.target.value)}
                                   rows={2}
-                                  className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-3 font-medium focus:outline-none focus:border-indigo-500 resize-none shadow-2xs" 
+                                  className="w-full text-xs text-slate-900 bg-white border border-slate-300 rounded-xl p-3 font-medium focus:outline-none focus:border-indigo-500 resize-none shadow-2xs"
                                 />
                               </div>
 
@@ -1631,12 +1638,12 @@ function DashboardContent() {
                                     >
                                       <X className="h-4 w-4" />
                                     </button>
-                                    
+
                                     <div>
                                       <h5 className="text-sm font-extrabold text-slate-900">{doc.name}</h5>
                                       <p className="text-xs font-extrabold text-indigo-600 mt-0.5">{doc.specialty}</p>
                                     </div>
-                                    
+
                                     {doc.bio && (
                                       <p className="text-xs text-slate-700 font-medium italic bg-slate-50 px-3.5 py-2.5 rounded-xl border border-slate-200 leading-relaxed pr-6">
                                         "{doc.bio}"
@@ -1718,110 +1725,110 @@ function DashboardContent() {
                     )}
                   </div>
 
-              {/* 4. Google Maps Reviews Auto-Responder Panel */}
-              <div className="bg-white border border-slate-200 p-6 sm:p-8 rounded-3xl shadow-md shadow-slate-200/50 space-y-6">
-                <div className="flex items-center justify-between border-b border-slate-200 pb-4">
-                  <div className="space-y-0.5">
-                    <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
-                      <MessageSquare className="h-5 w-5 text-indigo-600" />
-                      Google Maps Reviews Auto-Responder Desk
-                    </h3>
-                    <p className="text-xs font-medium text-slate-500">HIPAA compliant AI response console</p>
-                  </div>
-                  <button
-                    onClick={handleSyncReviews}
-                    disabled={syncingReviews}
-                    className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-xs font-extrabold text-white rounded-xl shadow-md cursor-pointer transition-all flex items-center gap-1.5 hover:scale-[1.01]"
-                  >
-                    {syncingReviews ? (
-                      <>
-                        <Loader2 className="animate-spin h-3.5 w-3.5" />
-                        Replying Reviews...
-                      </>
+                  {/* 4. Google Maps Reviews Auto-Responder Panel */}
+                  <div className="bg-white border border-slate-200 p-6 sm:p-8 rounded-3xl shadow-md shadow-slate-200/50 space-y-6">
+                    <div className="flex items-center justify-between border-b border-slate-200 pb-4">
+                      <div className="space-y-0.5">
+                        <h3 className="text-lg font-extrabold text-slate-900 flex items-center gap-2">
+                          <MessageSquare className="h-5 w-5 text-indigo-600" />
+                          Google Maps Reviews Auto-Responder Desk
+                        </h3>
+                        <p className="text-xs font-medium text-slate-500">HIPAA compliant AI response console</p>
+                      </div>
+                      <button
+                        onClick={handleSyncReviews}
+                        disabled={syncingReviews}
+                        className="px-4 py-2 bg-slate-900 hover:bg-slate-800 disabled:opacity-50 text-xs font-extrabold text-white rounded-xl shadow-md cursor-pointer transition-all flex items-center gap-1.5 hover:scale-[1.01]"
+                      >
+                        {syncingReviews ? (
+                          <>
+                            <Loader2 className="animate-spin h-3.5 w-3.5" />
+                            Replying Reviews...
+                          </>
+                        ) : (
+                          <>
+                            <RefreshCw className="h-3.5 w-3.5 text-indigo-300" />
+                            Sync & Reply Reviews
+                          </>
+                        )}
+                      </button>
+                    </div>
+
+                    {reviews.length > 0 ? (
+                      <div className="space-y-4">
+                        {reviews.map((rev) => {
+                          const finalReply = rev.posted_reply || rev.ai_draft_reply;
+                          return (
+                            <div key={rev.id} className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
+                              <div className="flex items-start justify-between gap-3">
+                                <div className="space-y-1">
+                                  <span className="text-sm font-extrabold text-slate-900">{rev.reviewer_name}</span>
+                                  <div className="flex items-center gap-2">
+                                    {/* Draw rating stars */}
+                                    <div className="flex text-amber-400 text-sm">
+                                      {Array.from({ length: 5 }).map((_, i) => (
+                                        <span key={i} className={i < (rev.star_rating || 0) ? 'text-amber-400 fill-amber-400 font-black' : 'text-slate-300'}>★</span>
+                                      ))}
+                                    </div>
+                                    <span className="text-xs text-slate-500 font-mono font-semibold">
+                                      {rev.review_created_at?.split('T')?.[0] || rev.created_at?.split('T')?.[0]}
+                                    </span>
+                                  </div>
+                                </div>
+
+                                {finalReply ? (
+                                  <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md flex items-center gap-1 shrink-0">
+                                    <Check className="h-3 w-3 text-emerald-600" /> {rev.posted_reply ? 'Replied to Google' : 'Draft Generated'}
+                                  </span>
+                                ) : (
+                                  <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-md flex items-center gap-1 shrink-0 animate-pulse">
+                                    <AlertCircle className="h-3 w-3 text-amber-600" /> Pending Auto-Reply
+                                  </span>
+                                )}
+                              </div>
+
+                              {rev.comment && (
+                                <p className="text-xs text-slate-800 font-medium italic bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 leading-relaxed font-sans shadow-2xs">
+                                  "{rev.comment}"
+                                </p>
+                              )}
+
+                              {finalReply ? (
+                                <div className="space-y-2 pt-2 border-t border-slate-200">
+                                  <div className="flex items-center justify-between">
+                                    <span className="text-xs font-extrabold text-indigo-800 uppercase tracking-wider">AI Representative Response</span>
+                                    <button
+                                      onClick={() => {
+                                        navigator.clipboard.writeText(finalReply);
+                                        alert('Review reply copied to clipboard!');
+                                      }}
+                                      className="p-1 text-xs font-extrabold text-indigo-600 hover:text-indigo-800 transition-all flex items-center gap-1 cursor-pointer"
+                                    >
+                                      <Copy className="h-3.5 w-3.5" /> Copy Reply
+                                    </button>
+                                  </div>
+                                  <p className="text-xs text-slate-800 font-medium bg-white border border-indigo-200/80 px-3.5 py-3 rounded-xl leading-relaxed font-sans shadow-2xs">
+                                    {finalReply}
+                                  </p>
+                                </div>
+                              ) : (
+                                <p className="text-xs font-medium text-slate-500">AI response will be drafted and posted automatically on sync.</p>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     ) : (
-                      <>
-                        <RefreshCw className="h-3.5 w-3.5 text-indigo-300" />
-                        Sync & Reply Reviews
-                      </>
+                      <div className="p-8 text-center text-xs font-medium text-slate-500 bg-slate-50 border border-dashed border-slate-300 rounded-2xl">
+                        No Google reviews retrieved yet. Click "Sync & Reply Reviews" above to simulate reviews fetching.
+                      </div>
                     )}
-                  </button>
+                  </div>
                 </div>
-
-                {reviews.length > 0 ? (
-                  <div className="space-y-4">
-                     {reviews.map((rev) => {
-                       const finalReply = rev.posted_reply || rev.ai_draft_reply;
-                       return (
-                         <div key={rev.id} className="p-5 bg-slate-50 border border-slate-200 rounded-2xl space-y-3 shadow-2xs">
-                           <div className="flex items-start justify-between gap-3">
-                             <div className="space-y-1">
-                               <span className="text-sm font-extrabold text-slate-900">{rev.reviewer_name}</span>
-                               <div className="flex items-center gap-2">
-                                 {/* Draw rating stars */}
-                                 <div className="flex text-amber-400 text-sm">
-                                   {Array.from({ length: 5 }).map((_, i) => (
-                                     <span key={i} className={i < (rev.star_rating || 0) ? 'text-amber-400 fill-amber-400 font-black' : 'text-slate-300'}>★</span>
-                                   ))}
-                                 </div>
-                                 <span className="text-xs text-slate-500 font-mono font-semibold">
-                                   {rev.review_created_at?.split('T')?.[0] || rev.created_at?.split('T')?.[0]}
-                                 </span>
-                               </div>
-                             </div>
-                             
-                             {finalReply ? (
-                               <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-md flex items-center gap-1 shrink-0">
-                                 <Check className="h-3 w-3 text-emerald-600" /> {rev.posted_reply ? 'Replied to Google' : 'Draft Generated'}
-                               </span>
-                             ) : (
-                               <span className="text-[10px] font-extrabold uppercase px-2.5 py-1 bg-amber-50 text-amber-800 border border-amber-200 rounded-md flex items-center gap-1 shrink-0 animate-pulse">
-                                 <AlertCircle className="h-3 w-3 text-amber-600" /> Pending Auto-Reply
-                               </span>
-                             )}
-                           </div>
-
-                           {rev.comment && (
-                             <p className="text-xs text-slate-800 font-medium italic bg-white px-3.5 py-2.5 rounded-xl border border-slate-200 leading-relaxed font-sans shadow-2xs">
-                               "{rev.comment}"
-                             </p>
-                           )}
-
-                           {finalReply ? (
-                             <div className="space-y-2 pt-2 border-t border-slate-200">
-                               <div className="flex items-center justify-between">
-                                 <span className="text-xs font-extrabold text-indigo-800 uppercase tracking-wider">AI Representative Response</span>
-                                 <button
-                                   onClick={() => {
-                                     navigator.clipboard.writeText(finalReply);
-                                     alert('Review reply copied to clipboard!');
-                                   }}
-                                   className="p-1 text-xs font-extrabold text-indigo-600 hover:text-indigo-800 transition-all flex items-center gap-1 cursor-pointer"
-                                 >
-                                   <Copy className="h-3.5 w-3.5" /> Copy Reply
-                                 </button>
-                               </div>
-                               <p className="text-xs text-slate-800 font-medium bg-white border border-indigo-200/80 px-3.5 py-3 rounded-xl leading-relaxed font-sans shadow-2xs">
-                                 {finalReply}
-                               </p>
-                             </div>
-                           ) : (
-                             <p className="text-xs font-medium text-slate-500">AI response will be drafted and posted automatically on sync.</p>
-                           )}
-                         </div>
-                       );
-                     })}
-                  </div>
-                ) : (
-                  <div className="p-8 text-center text-xs font-medium text-slate-500 bg-slate-50 border border-dashed border-slate-300 rounded-2xl">
-                    No Google reviews retrieved yet. Click "Sync & Reply Reviews" above to simulate reviews fetching.
-                  </div>
-                )}
-              </div>
-            </div>
 
                 {/* 5. Competitor detail right sidebar panel */}
                 <div className="space-y-6">
-                  
+
                   {/* Competitor Scrapes list */}
                   <div className="bg-white border border-slate-200 p-6 rounded-3xl shadow-md shadow-slate-200/50 space-y-5">
                     <h3 className="text-base font-extrabold text-slate-900 uppercase tracking-wider border-b border-slate-200 pb-3">
@@ -1884,10 +1891,10 @@ function DashboardContent() {
                           ? 'Street Signboard Photo'
                           : 'Campus Facade Photo'}
                       </p>
-                      <img 
-                        src={selectedClient.building_image_url} 
-                        alt="Building" 
-                        className="w-full h-36 object-cover rounded-2xl border border-slate-200 shadow-xs" 
+                      <img
+                        src={selectedClient.building_image_url}
+                        alt="Building"
+                        className="w-full h-36 object-cover rounded-2xl border border-slate-200 shadow-xs"
                       />
                     </div>
                   )}
@@ -1900,10 +1907,10 @@ function DashboardContent() {
                           ? 'Clinic Interior Photo'
                           : 'Classroom / Lab Photo'}
                       </p>
-                      <img 
-                        src={selectedClient.onboarding_details.additional_images.interior_url} 
-                        alt="Interior" 
-                        className="w-full h-36 object-cover rounded-2xl border border-slate-200 shadow-xs" 
+                      <img
+                        src={selectedClient.onboarding_details.additional_images.interior_url}
+                        alt="Interior"
+                        className="w-full h-36 object-cover rounded-2xl border border-slate-200 shadow-xs"
                       />
                     </div>
                   )}
@@ -1916,10 +1923,10 @@ function DashboardContent() {
                           ? 'Doctors & Staff Photo'
                           : 'Faculty & Staff Photo'}
                       </p>
-                      <img 
-                        src={selectedClient.onboarding_details.additional_images.staff_url} 
-                        alt="Staff" 
-                        className="w-full h-36 object-cover rounded-2xl border border-slate-200 shadow-xs" 
+                      <img
+                        src={selectedClient.onboarding_details.additional_images.staff_url}
+                        alt="Staff"
+                        className="w-full h-36 object-cover rounded-2xl border border-slate-200 shadow-xs"
                       />
                     </div>
                   )}
@@ -1944,97 +1951,96 @@ function DashboardContent() {
           </div>
         )}
 
-      {/* Google Location Selector Modal */}
-      {showLocationModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
-          <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200">
-            <h3 className="text-xl font-extrabold text-slate-900 mb-2">Select Google Location</h3>
-            <p className="text-sm font-medium text-slate-600 mb-6">
-              Choose the exact Google Business Profile location to link with {selectedClient?.business_name}.
-            </p>
+        {/* Google Location Selector Modal */}
+        {showLocationModal && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4">
+            <div className="bg-white rounded-3xl p-6 max-w-lg w-full shadow-2xl border border-slate-200">
+              <h3 className="text-xl font-extrabold text-slate-900 mb-2">Select Google Location</h3>
+              <p className="text-sm font-medium text-slate-600 mb-6">
+                Choose the exact Google Business Profile location to link with {selectedClient?.business_name}.
+              </p>
 
-            {loadingLocations ? (
-              <div className="flex flex-col items-center justify-center py-10 gap-3">
-                <Loader2 className="h-8 w-8 text-indigo-600 animate-spin" />
-                <p className="text-sm font-bold text-slate-500">Fetching accessible locations from Google...</p>
-              </div>
-            ) : (
-              <div className="space-y-3 max-h-60 overflow-y-auto pr-2 mb-6">
-                {googleLocations.length === 0 ? (
-                  <div className="p-4 bg-amber-50 text-amber-800 rounded-xl border border-amber-200 text-sm font-medium">
-                    No locations found for this Google Account. Please ensure you have claimed the business on Google My Business.
-                  </div>
-                ) : (
-                  googleLocations.map((loc) => (
-                    <label 
-                      key={loc.name} 
-                      className={`flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${
-                        selectedGoogleLocationId === loc.name 
-                          ? 'border-indigo-600 bg-indigo-50/50' 
+              {loadingLocations ? (
+                <div className="flex flex-col items-center justify-center py-10 gap-3">
+                  <Loader2 className="h-8 w-8 text-indigo-600 animate-spin" />
+                  <p className="text-sm font-bold text-slate-500">Fetching accessible locations from Google...</p>
+                </div>
+              ) : (
+                <div className="space-y-3 max-h-60 overflow-y-auto pr-2 mb-6">
+                  {googleLocations.length === 0 ? (
+                    <div className="p-4 bg-amber-50 text-amber-800 rounded-xl border border-amber-200 text-sm font-medium">
+                      No locations found for this Google Account. Please ensure you have claimed the business on Google My Business.
+                    </div>
+                  ) : (
+                    googleLocations.map((loc) => (
+                      <label
+                        key={loc.name}
+                        className={`flex items-start gap-3 p-4 rounded-xl border-2 cursor-pointer transition-all ${selectedGoogleLocationId === loc.name
+                          ? 'border-indigo-600 bg-indigo-50/50'
                           : 'border-slate-200 hover:border-slate-300 hover:bg-slate-50'
-                      }`}
-                    >
-                      <input 
-                        type="radio" 
-                        name="location_id" 
-                        value={loc.name}
-                        checked={selectedGoogleLocationId === loc.name}
-                        onChange={(e) => setSelectedGoogleLocationId(e.target.value)}
-                        className="mt-1 w-4 h-4 text-indigo-600 border-slate-300 focus:ring-indigo-600"
-                      />
-                      <div>
-                        <div className="text-sm font-bold text-slate-900">{loc.title || 'Unnamed Location'}</div>
-                        <div className="text-xs font-medium text-slate-500 mt-1 flex gap-2">
-                          <span>ID: {loc.name.replace('locations/', '')}</span>
-                          {loc.storeCode && <span>• Code: {loc.storeCode}</span>}
+                          }`}
+                      >
+                        <input
+                          type="radio"
+                          name="location_id"
+                          value={loc.name}
+                          checked={selectedGoogleLocationId === loc.name}
+                          onChange={(e) => setSelectedGoogleLocationId(e.target.value)}
+                          className="mt-1 w-4 h-4 text-indigo-600 border-slate-300 focus:ring-indigo-600"
+                        />
+                        <div>
+                          <div className="text-sm font-bold text-slate-900">{loc.title || 'Unnamed Location'}</div>
+                          <div className="text-xs font-medium text-slate-500 mt-1 flex gap-2">
+                            <span>ID: {loc.name.replace('locations/', '')}</span>
+                            {loc.storeCode && <span>• Code: {loc.storeCode}</span>}
+                          </div>
                         </div>
-                      </div>
-                    </label>
-                  ))
-                )}
-              </div>
-            )}
+                      </label>
+                    ))
+                  )}
+                </div>
+              )}
 
-            <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
-              <button 
-                onClick={() => setShowLocationModal(false)}
-                className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-extrabold rounded-full transition-all"
-              >
-                Cancel
-              </button>
-              <button 
-                disabled={loadingLocations || !selectedGoogleLocationId}
-                onClick={async () => {
-                  try {
-                    const res = await fetch('/api/automation/activate-profile', {
-                      method: 'POST',
-                      headers: { 'Content-Type': 'application/json' },
-                      body: JSON.stringify({ 
-                        client_id: selectedClient.id,
-                        location_id: selectedGoogleLocationId
-                      })
-                    });
-                    const data = await res.json();
-                    if (res.ok) {
-                      alert('✅ Google Business Profile connected and activated successfully!');
-                      setShowLocationModal(false);
-                      window.location.reload();
-                    } else {
-                      alert('❌ Activation Error: ' + (data.error || 'Failed to activate'));
+              <div className="flex justify-end gap-3 pt-4 border-t border-slate-100">
+                <button
+                  onClick={() => setShowLocationModal(false)}
+                  className="px-5 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-extrabold rounded-full transition-all"
+                >
+                  Cancel
+                </button>
+                <button
+                  disabled={loadingLocations || !selectedGoogleLocationId}
+                  onClick={async () => {
+                    try {
+                      const res = await fetch('/api/automation/activate-profile', {
+                        method: 'POST',
+                        headers: { 'Content-Type': 'application/json' },
+                        body: JSON.stringify({
+                          client_id: selectedClient.id,
+                          location_id: selectedGoogleLocationId
+                        })
+                      });
+                      const data = await res.json();
+                      if (res.ok) {
+                        alert('✅ Google Business Profile connected and activated successfully!');
+                        setShowLocationModal(false);
+                        window.location.reload();
+                      } else {
+                        alert('❌ Activation Error: ' + (data.error || 'Failed to activate'));
+                      }
+                    } catch (e: any) {
+                      alert('❌ Network Error: ' + e.message);
                     }
-                  } catch (e: any) {
-                    alert('❌ Network Error: ' + e.message);
-                  }
-                }}
-                className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-extrabold rounded-full shadow-md transition-all flex items-center gap-2"
-              >
-                <Check className="h-4 w-4" />
-                Confirm Location
-              </button>
+                  }}
+                  className="px-5 py-2.5 bg-indigo-600 hover:bg-indigo-500 disabled:opacity-50 disabled:cursor-not-allowed text-white text-sm font-extrabold rounded-full shadow-md transition-all flex items-center gap-2"
+                >
+                  <Check className="h-4 w-4" />
+                  Confirm Location
+                </button>
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        )}
 
       </main>
     </div>

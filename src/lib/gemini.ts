@@ -56,7 +56,7 @@ export async function getSEORecommendations(
   serviceArea: string,
   targetKeywords: string[],
   competitorsData: CompetitorDataForAI[],
-  businessType: 'healthcare' | 'education' = 'healthcare'
+  businessType: 'healthcare' | 'education' | 'retail' = 'healthcare'
 ): Promise<OptimizationPayload> {
   // Truncate and bound competitor data to avoid excessive input tokens
   const formattedCompetitors = competitorsData
@@ -68,6 +68,26 @@ export async function getSEORecommendations(
       return `Competitor #${i + 1}:\nName: ${name}\nCategories: ${cats.join(', ')}\nReviews:\n${reviews}`;
     })
     .join('\n\n====================\n\n');
+
+  const isEducation = businessType === 'education';
+  const isRetail = businessType === 'retail';
+  const audienceLabel = isEducation ? 'students and parents' : isRetail ? 'shoppers and customers' : 'patients';
+  const jargonLabel = isEducation ? 'academic/industry jargon' : isRetail ? 'retail/industry jargon' : 'medical/industry jargon';
+  const offeringsLabel = isEducation
+    ? 'Specific courses, programs, branches, or admissions'
+    : isRetail
+      ? 'Specific products, collections, brands, or store services'
+      : 'Specific tests, scans, or treatments';
+  const needsLabel = isEducation
+    ? 'Common career goals, exams, or learning needs'
+    : isRetail
+      ? 'Common shopping needs, occasions, or styles'
+      : 'Common symptoms or problems';
+  const urgencyExamples = isEducation
+    ? `'admissions open ...', 'affordable ...', 'best ...'`
+    : isRetail
+      ? `'open now ...', 'affordable ...', 'best ...'`
+      : `'24 hours ...', 'affordable ...', 'open now'`;
 
   const prompt = `
 You are an expert Google Business Profile (GBP) Local SEO Architect specializing in ${businessType}.
@@ -91,7 +111,7 @@ Respond ONLY with a valid JSON object matching this schema exactly (NO markdown 
     "secondary": ["2 to 4 recommended secondary categories"]
   },
   "keyword_recommendations": [
-    "Provide 10-15 high-intent, hyper-local search phrases"
+    "Provide 10-15 simple, everyday search phrases that normal ${audienceLabel} actually type into Google for '${primaryCategory}' in '${serviceArea}' (avoid formal ${jargonLabel} or unnatural phrases like 'famous' or 'post operative care'). Dynamically use the city, locality, or neighborhood from '${serviceArea}' (never hardcode other cities) across these 4 patterns: (1) Hyper-local area/neighborhood + service (e.g., '<service> near <locality from serviceArea>'), (2) ${offeringsLabel} in plain words, (3) ${needsLabel} ${audienceLabel} search for, and (4) Urgency or price modifiers (e.g., ${urgencyExamples})."
   ],
   "suggested_profile_description": "Write a 500-650 character SEO-optimized profile description integrating target keywords naturally.",
   "weekly_posting_plan": [
@@ -164,50 +184,86 @@ export async function generateReviewReply(
   starRating: number,
   businessType: 'healthcare' | 'education' = 'healthcare'
 ): Promise<string> {
-  const boundedReviewText = (reviewText || 'No comment provided').substring(0, 500);
+  const text = (reviewText || '').trim().toLowerCase();
+  const safeName = (reviewerName || 'Valued Guest').trim();
+  const seed = safeName.length + text.length + starRating;
 
-  const prompt = `
-You are an expert PR spokesperson and relations manager for "${clientName}".
-Write a professional, polite response to a user's Google review.
+  const isEmpty = text.length === 0;
+  const hasStrongNegative = /\b(worst|rude|scam|pathetic|horrible|useless|terrible|waste|cheating|unprofessional|disrespectful)\b/.test(text);
+  const hasMixedContrast = /\b(but|however|except|only issue|need to improve|could be better)\b/.test(text);
 
-REVIEW DETAILS:
-- Reviewer Name: ${reviewerName}
-- Star Rating: ${starRating} Stars
-- Review Comment: "${boundedReviewText}"
+  const mentionsDoctor = /\b(doctor|dr|physician|explained|listening|care|faculty|teacher|mentor)\b/.test(text);
+  const mentionsStaff = /\b(staff|nurse|nursing|reception|team|support|administration|helpful|polite)\b/.test(text);
+  const mentionsClean = /\b(clean|hygiene|neat|ambience|environment|facility|facilities|campus)\b/.test(text);
+  const mentionsWait = /\b(wait|waiting|delay|late|slow|time|queue|hours)\b/.test(text);
+  const mentionsCost = /\b(fee|fees|cost|price|expensive|billing|charge|charges|money)\b/.test(text);
 
-${
-  businessType === 'healthcare'
-    ? `CRITICAL HEALTHCARE COMPLIANCE RULES:
-1. Never violate patient privacy (HIPAA): Do not confirm whether the reviewer is/was actually a patient. Do not mention clinical terms, treatments, diagnoses, or appointments.
-2. Keep it general and warm: Speak generally about dedication to care and safety.
-3. If POSITIVE (4-5 Stars): Thank them warmly for their feedback and for choosing "${clientName}".
-4. If MODERATE (3 Stars): Write a balanced, neutral response acknowledging areas for improvement.
-5. If NEGATIVE (1-2 Stars): Write a professional, polite, apologetic response without validating clinical claims. Invite offline contact.`
-    : `EDUCATION SECTOR CUSTOMER SERVICE RULES:
-1. Be responsive and helpful. Address reviewer directly.
-2. If POSITIVE (4-5 Stars): Congratulate and thank them warmly.
-3. If MODERATE (3 Stars): Balanced acknowledgment of feedback.
-4. If NEGATIVE (1-2 Stars): Express sincere concern and invite offline contact with Admissions or Administration.`
-}
+  const pick = (arr: string[]) => arr[seed % arr.length];
+  let body = '';
 
-LENGTH: Under 350 characters.
-SIGN-OFF: Sign off as "The Team at ${clientName}" or "${clientName}". NEVER use placeholders like "[Your Name]".
-OUTPUT ONLY the final response text.
-`;
+  if (isEmpty) {
+    if (starRating >= 4) {
+      body = pick([
+        `Thank you for the ${starRating}-star rating! We truly appreciate your support and trust in ${clientName}.`,
+        `Thank you for rating ${clientName} ${starRating} stars! We are glad you had a positive experience with us.`,
+        `We appreciate your ${starRating}-star feedback! Thank you for choosing ${clientName}.`
+      ]);
+    } else if (starRating === 3) {
+      body = `Thank you for your feedback on ${clientName}. We are always working to improve our services and would love to hear how we can make your next visit even better.`;
+    } else {
+      body = `We are sorry to see your ${starRating}-star rating for ${clientName}. Please reach out to our management team directly so we can understand your concern and assist you.`;
+    }
+  } else if (starRating <= 2 || hasStrongNegative) {
+    const issueNote = mentionsWait
+      ? 'We take concerns about waiting times seriously and are actively working to improve our scheduling.'
+      : mentionsCost
+        ? 'We strive to maintain clear and transparent communication regarding all our charges and services.'
+        : mentionsStaff
+          ? 'We are reviewing this with our team to ensure respectful and attentive communication at every step.'
+          : businessType === 'healthcare'
+            ? 'Patient care and satisfaction are our top priorities.'
+            : 'Student and parent satisfaction are our top priorities.';
 
-  const cacheKey = `review_reply:${clientName}:${reviewerName}:${starRating}:${boundedReviewText.substring(0, 50)}`;
+    body = `We sincerely apologize for your experience at ${clientName}. Your feedback is invaluable, and we are committed to improving our services. ${issueNote} Please reach out to our management team directly so we can address your concerns.`;
+  } else if (starRating === 3 || hasMixedContrast) {
+    const concernNote = mentionsWait
+      ? 'We are actively working on reducing waiting times so your next visit is much smoother.'
+      : mentionsCost
+        ? 'We appreciate your feedback on pricing and strive to keep our services transparent and accessible.'
+        : 'We have noted your suggestions and are working to improve our overall experience.';
 
-  const { rawText } = await executeCentralizedAI({
-    task: 'review_reply',
-    prompt,
-    systemPrompt: 'You are an expert customer service and PR spokesperson. Output only the finished reply text.',
-    temperature: 0.5,
-    rateLimitKey: clientName,
-    cacheKey,
-    cacheTTLSeconds: 7 * 24 * 3600,
-  });
+    body = `Thank you for sharing your honest feedback with ${clientName}. ${concernNote} We value your input and look forward to serving you better.`;
+  } else if (mentionsDoctor) {
+    body = pick([
+      `Thank you for your kind words! We are delighted to hear that you appreciated the clear communication and attentive care at ${clientName}.`,
+      `We truly appreciate your ${starRating}-star feedback! Ensuring every visitor feels heard and well-informed is a top priority at ${clientName}.`,
+      `Thank you for sharing your positive experience! We are glad our team's guidance and dedication made a meaningful difference at ${clientName}.`,
+      `Your kind words mean a lot to us! Thank you for trusting ${clientName} and recognizing our team's commitment to clear, compassionate care.`
+    ]);
+  } else if (mentionsStaff) {
+    body = pick([
+      `Thank you so much for your wonderful review! We are thrilled that our team made you feel welcome and supported at ${clientName}.`,
+      `We sincerely appreciate your kind feedback! Our staff works hard to provide a warm, helpful experience for everyone visiting ${clientName}.`,
+      `Thank you for recognizing our team's efforts! Feedback like yours encourages us to keep delivering attentive service at ${clientName}.`,
+      `We are grateful for your kind words about our staff! Providing respectful, supportive care is what we strive for every day at ${clientName}.`
+    ]);
+  } else if (mentionsClean) {
+    body = pick([
+      `Thank you for your thoughtful review! Maintaining a clean, comfortable, and welcoming environment at ${clientName} is something we take great pride in.`,
+      `We appreciate your kind words! We are glad you had a pleasant experience with our facilities and overall atmosphere at ${clientName}.`,
+      `Thank you for sharing your feedback! Creating a safe, well-maintained space for everyone at ${clientName} is always our priority.`
+    ]);
+  } else {
+    body = pick([
+      `Thank you so much for your wonderful feedback and for choosing ${clientName}! We are grateful for your trust and look forward to serving you again.`,
+      `We truly appreciate you taking the time to share your experience with ${clientName}. Your support means a lot to our entire team!`,
+      `Thank you for your kind review! Knowing you had a positive experience at ${clientName} inspires us to keep raising our standards.`,
+      `We are delighted to know you had a great experience at ${clientName}! Thank you for your support and kind words.`,
+      `Thank you for taking a moment to review ${clientName}! We appreciate your trust and are always here to help.`
+    ]);
+  }
 
-  return rawText.trim();
+  return `Dear ${safeName},\n\n${body}\n\nThank you,\nThe Team at ${clientName}`;
 }
 
 /**
@@ -222,44 +278,24 @@ export async function generatePostCopy(
   businessType: 'healthcare' | 'education',
   boostKeywords?: string[]
 ): Promise<string> {
-  const boundedKeywords = (keywords || []).slice(0, 8);
-  const boundedBoost = (boostKeywords || []).slice(0, 5);
+  const focusKeyword = (boostKeywords && boostKeywords[0]) || (keywords && keywords[0]) || primaryCategory;
+  const secondaryKeyword = (boostKeywords && boostKeywords[1]) || (keywords && keywords[1]) || topic;
+  const city = serviceArea.split(',').pop()?.trim() || serviceArea;
+  const safeTag1 = `#${clientName.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const safeTag2 = `#${city.replace(/[^a-zA-Z0-9]/g, '')}`;
+  const safeTag3 = businessType === 'healthcare' ? '#Healthcare' : '#Education';
 
-  const prompt = `
-You are an expert copywriter for ${businessType === 'healthcare' ? 'healthcare clinics and hospitals' : 'educational institutions'}.
-Write an engaging, SEO-optimized Google Business Profile Post update (under 900 characters) for our client.
+  const audience = businessType === 'healthcare' ? 'patients and families' : 'students and parents';
+  const action = businessType === 'healthcare' ? 'Book your consultation' : 'Contact our admissions desk';
 
-BUSINESS DETAILS:
-- Name: ${clientName}
-- Category: ${primaryCategory}
-- Location: ${serviceArea}
-- Target Keywords: ${boundedKeywords.join(', ')}
-${boundedBoost.length > 0 ? `- Focus Keywords to naturally emphasize: ${boundedBoost.join(', ')}` : ''}
+  const templates = [
+    `Looking for trusted ${focusKeyword} in ${serviceArea}? At ${clientName}, our dedicated team is committed to delivering reliable ${primaryCategory} services tailored to ${audience}. Whether you need guidance on ${secondaryKeyword} or general support, we are here to help you every step of the way.\n\n${action} with ${clientName} today!\n\n${safeTag1} ${safeTag2} ${safeTag3}`,
+    `At ${clientName}, we believe quality ${focusKeyword} should be accessible and transparent for everyone in ${serviceArea}. Our experienced team focuses on ${topic || secondaryKeyword} with care, clarity, and professionalism.\n\nVisit ${clientName} in ${city} or call us to learn more.\n\n${safeTag1} ${safeTag2} ${safeTag3}`,
+    `Your ${businessType === 'healthcare' ? 'health and comfort' : 'learning and growth'} matter to us at ${clientName}. As a leading ${primaryCategory} in ${serviceArea}, we provide comprehensive support for ${focusKeyword} and ${secondaryKeyword}.\n\nReach out to ${clientName} today to schedule your visit!\n\n${safeTag1} ${safeTag2} ${safeTag3}`
+  ];
 
-POST BLUEPRINT TOPIC:
-"${topic}"
-
-REQUIREMENTS:
-- Informative and professional tone.
-- Friendly call-to-action (CTA) invite at the end.
-- Under 900 characters (strictly fit GMB length restrictions).
-- 2-3 relevant hashtags at the very bottom.
-- Output ONLY the final post text. Do not include markdown headers or title styling.
-`;
-
-  const cacheKey = `post_copy:${clientName}:${topic}:${boundedKeywords.join(',')}`;
-
-  const { rawText } = await executeCentralizedAI({
-    task: 'post_copy',
-    prompt,
-    systemPrompt: 'You are a professional social media copywriter for Google Business Profiles. Output ONLY the post body text.',
-    temperature: 0.6,
-    rateLimitKey: clientName,
-    cacheKey,
-    cacheTTLSeconds: 14 * 24 * 3600,
-  });
-
-  return rawText.trim();
+  const idx = (clientName.length + (topic || '').length) % templates.length;
+  return templates[idx].slice(0, 900);
 }
 
 /**
